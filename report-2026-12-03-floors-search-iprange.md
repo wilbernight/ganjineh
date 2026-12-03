@@ -96,3 +96,9 @@
 - commit نهایی: `a34e091`. شاخه‌ی محلی `floors-search-iprange` حذف شد چون کاملا داخل main است.
 - راهنمای git: [GIT-GUIDE.md](GIT-GUIDE.md).
 - نکته: مخزن **عمومی** است؛ کد سرور برای همه قابل دیدن است. برای خصوصی کردن: GitHub ← Settings ← Danger Zone ← Change visibility.
+
+## 10. ساخت نسخه‌ی ویندوز از main
+- از commit `a4527a9` (نسخه‌ی ۵.۲) ساخته شد؛ `go vet` برای ویندوز بدون خطا.
+- خروجی: `dist/LanFileServer.exe` و `dist/LanFileServer/LanFileServer.exe` (یکسان، 13.9 MB)
+- SHA-256: `583b5e4dfe0a1235fec9505dbf84e15d2193fec46a9fb9f01e9e881c0aa128bb`
+- روی ویندوز ۱۰ واقعی تست نشده است.

@@ -1,0 +1,16 @@
+{
+  "FixedFileInfo": {"FileVersion": {"Major": 1, "Minor": 0}, "ProductVersion": {"Major": 1, "Minor": 0}, "FileFlagsMask": "3f", "FileOS": "040004", "FileType": "01"},
+  "StringFileInfo": {
+    "CompanyName": "LAN File Server",
+    "FileDescription": "LAN File Server - send files and folders to the server",
+    "FileVersion": "1.0.0.0",
+    "InternalName": "LanUploader",
+    "LegalCopyright": "",
+    "OriginalFilename": "LanUploader.exe",
+    "ProductName": "LAN File Server",
+    "ProductVersion": "1.0.0.0"
+  },
+  "VarFileInfo": {"Translation": {"LangID": "0409", "CharsetID": "04B0"}},
+  "IconPath": "../app.ico",
+  "ManifestPath": "app.manifest"
+}

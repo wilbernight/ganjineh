@@ -1,0 +1,13 @@
+.DS_Store
+# build output and binaries
+dist/
+email/
+old/
+*.exe
+# local test server data and secrets
+test/data/
+test/key.txt
+test/.answers
+test/appsync-code.txt
+test/server.log
+test/lfs-test

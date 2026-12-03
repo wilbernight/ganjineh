@@ -535,7 +535,7 @@ h2.sec:not(:first-child){margin-top:30px}
 
 <div class="shell">
   <aside class="side" id="side">
-    <div class="brand" id="brand" title="فضای مشترک همه‌ی واحدها"><img src="/favicon.svg" alt=""><b>گنجینه</b></div>
+    <div class="brand" id="brand" title="صفحه‌ی اصلی"><img src="/favicon.svg" alt=""><b>گنجینه</b></div>
     <button class="new-btn w" id="newBtn"><span class="plus"><svg viewBox="0 0 24 24"><path d="M12 4v16" stroke="#1a73e8"/><path d="M4 12h16" stroke="#34a853"/></svg></span><span>جدید</span></button>
     <nav class="nav" id="spaces"></nav>
     <nav class="nav nav2"><button id="binBtn" hidden><svg class="i"><use href="#i-trash"/></svg><span class="l">سطل زباله</span></button><button class="mob" id="admBtn2" hidden><svg class="i"><use href="#i-settings"/></svg><span class="l">تنظیمات</span></button><button class="mob" id="outBtn2"><svg class="i"><use href="#i-logout"/></svg><span class="l">خروج</span></button></nav>
@@ -1184,9 +1184,10 @@ function renderStore() {
   r.innerHTML = `<div class="st-h">${icon("server")}<b>فضای سرور</b></div><div class="st-bar ${low ? "low" : ""}"><i style="width:${(pc * 100).toFixed(1)}%"></i></div><small class="num">${fmt(used)} از ${fmt(S.disk.total)} استفاده شده</small>${low ? `<small class="st-low">فقط ${fmt(S.disk.free)} جا مانده است</small>` : ""}`;
 }
 const renderRail = renderStore;
-function homePath() { if (S.shared) return "/"; const u = S.people.find(p => isUnit(p) && p.member); return u ? "/:" + u.id : S.me ? "/:" + S.me.id : S.inbox ? "/:inbox" : "/"; }
+// home page: the shared folder of the user's own unit; else the all-units space; else their own folder
+function homePath() { const u = S.people.find(p => isUnit(p) && p.member); return u ? "/:" + u.id : S.shared ? "/" : S.me ? "/:" + S.me.id : S.inbox ? "/:inbox" : "/"; }
 async function goSpace(p) {
-  if (p === "/") p = homePath();
+  if (p === "/" && !S.shared) p = homePath();
   const id = p.startsWith("/:") ? p.slice(2).split("/")[0] : "", ps = id && id !== "inbox" ? S.people.find(x => x.id === id) : null;
   if (ps && !ps.member) {
     if (!ps.locked) return toast(`پوشه‌ی «${ps.name}» ${LEVELS[ps.level || 0].t} است؛ فقط صاحب پوشه${ps.level === 1 ? " و خود سرور" : ""} داخل آن را می‌بیند. می‌توانید برایش فایل بفرستید.`, "err");
@@ -1735,7 +1736,7 @@ $("#vList").onclick = () => setView("list"); $("#vGrid").onclick = () => setView
 function setView(v) { S.view = v; try { localStorage.setItem("lfs-view", v); } catch {} render(); }
 document.querySelectorAll("#nav button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; S.sel.clear(); closeSide(); render(); });
 document.querySelector(".brand").style.cursor = "pointer";
-document.querySelector(".brand").onclick = () => goSpace("/");
+document.querySelector(".brand").onclick = () => goSpace(homePath());
 $("#selClear").onclick = () => { S.sel.clear(); render(); };
 $("#selZip").onclick = () => zipDl(selected().map(i => i.name));
 $("#selDel").onclick = () => del(selected());
@@ -1770,7 +1771,7 @@ addEventListener("keydown", e => {
 });
 
 themeIcon();
-refreshInfo().then(() => load((p => p === "/" ? homePath() : p)(decodeURIComponent(location.hash.slice(1)) || "/"))).catch(() => {});
+refreshInfo().then(() => load((p => !p || (p === "/" && !S.shared) ? homePath() : p)(decodeURIComponent(location.hash.slice(1))))).catch(() => {});
 </script>
 </body>
 </html>

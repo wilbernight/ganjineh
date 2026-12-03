@@ -345,9 +345,21 @@ const (
 	accModify        // delete, rename
 )
 
-// resolve maps an API path to the folder/file on disk and checks access.
+// resolve maps an API path to the folder/file on disk and checks access,
+// including passwords on single items (see locks.go).
 // spaceRoot is the root of the shared or private space the path is in.
 func resolve(r *http.Request, p string, mode int) (full, spaceRoot string, err error) {
+	full, spaceRoot, err = resolveRaw(r, p, mode)
+	if err == nil && spaceRoot != root && spaceRoot != inboxRoot() {
+		if e := checkItemLocks(r, full, spaceRoot); e != nil {
+			return "", "", e
+		}
+	}
+	return full, spaceRoot, err
+}
+
+// resolveRaw is resolve without the item-password check.
+func resolveRaw(r *http.Request, p string, mode int) (full, spaceRoot string, err error) {
 	clean := path.Clean("/" + strings.ReplaceAll(p, "\\", "/"))
 	if !strings.HasPrefix(clean, "/:") {
 		usersMu.Lock()
@@ -397,6 +409,10 @@ func resolve(r *http.Request, p string, mode int) (full, spaceRoot string, err e
 }
 
 func resolveFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, errItemLocked) {
+		fail(w, http.StatusForbidden, "item locked")
+		return
+	}
 	if errors.Is(err, errLocked) {
 		fail(w, http.StatusForbidden, "folder locked")
 		return

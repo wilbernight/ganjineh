@@ -340,6 +340,7 @@ h2.sec:not(:first-child){margin-top:30px}
 .ftag{display:inline-block;margin-inline-start:6px;padding:0 7px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:600;vertical-align:middle}
 /* send to: search + floors */
 .shu{display:flex;flex-wrap:wrap;gap:8px 16px;margin:4px 0 8px}.shc{display:flex;align-items:center;gap:6px;cursor:pointer}
+.lkb{display:inline-flex;vertical-align:-2px;margin-inline-start:6px;color:var(--text-2)}.lkb .i{width:14px;height:14px}
 .psearch{position:relative;display:flex;align-items:center;margin:0 0 12px}
 .psearch>svg.i{position:absolute;inset-inline-start:14px;width:18px;height:18px;color:var(--text-3);pointer-events:none}
 .psearch input{height:48px;width:100%;padding:0 44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);font:inherit;font-size:15.5px;color:var(--text);outline:0;transition:.15s}
@@ -666,8 +667,36 @@ function fileSvg(it) {
   const c = (TYPES[k] || {c: "#94a3b8"}).c, e = esc(ext(it.name).slice(0, 4).toUpperCase() || "FILE");
   return `<svg viewBox="0 0 32 40"><path d="M4 1h16l10 10v25a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3z" fill="${c}" opacity=".14"/><path d="M4 1h16l10 10v25a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3z" fill="none" stroke="${c}" stroke-opacity=".45"/><path d="M20 1v7a3 3 0 0 0 3 3h7" fill="${c}" opacity=".35"/><rect x="3" y="22" width="${Math.max(16, e.length * 6 + 6)}" height="11" rx="2.5" fill="${c}"/><text x="${3 + Math.max(16, e.length * 6 + 6) / 2}" y="30.2" text-anchor="middle" font-size="7.2" font-weight="700" fill="#fff" font-family="Segoe UI,Arial,sans-serif">${e}</text></svg>`;
 }
-const thumb = (it, p) => kind(it) === "image" && !/svg|heic/.test(ext(it.name)) ? `<img loading="lazy" src="/dl${enc(p)}?view=1" alt="" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.f))" data-f='${fileSvg(it).replace(/'/g, "&#39;")}'>` : fileSvg(it);
+const thumb = (it, p) => kind(it) === "image" && !(it.locked && !it.open) && !/svg|heic/.test(ext(it.name)) ? `<img loading="lazy" src="/dl${enc(p)}?view=1" alt="" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.f))" data-f='${fileSvg(it).replace(/'/g, "&#39;")}'>` : fileSvg(it);
 
+// passwords on single files/folders (unit and personal folders only)
+const shut = it => it && it.locked && !it.open;
+const lockBadge = it => it.locked ? `<span class="lkb" title="${it.open ? "رمز دارد (باز است)" : "رمز دارد"}">${icon("lock")}</span>` : "";
+const canLockHere = () => { const sp = spaceOf(S.cur); return !!sp && sp.kind !== "inbox" && !!sp.owner && !S.ro; };
+async function itemUnlock(it) {
+  const p = join(S.cur, it.name);
+  for (;;) {
+    const v = await pinSheet(`«${it.name}» رمز دارد`, "برای دیدن و دانلود، رمز آن را وارد کنید. تا وقتی از حساب خارج نشوید باز می‌ماند.", [{id: "ilPin", label: "رمز"}], "باز کردن");
+    if (!Array.isArray(v)) return false;
+    if (!v[0]) continue;
+    try { await api("/api/itemlock", {op: "unlock", path: p, pin: v[0]}); it.open = true; return true; }
+    catch (e) { if (e.message === "login") return false; toast(/^locked:/.test(e.message) ? "تلاش‌های نادرست زیاد شد؛ " + faNum(Math.ceil(+e.message.slice(7) / 60)) + " دقیقه دیگر امتحان کنید" : e.message === "wrong pin" ? "رمز نادرست است" : errFa(e.message), "err"); if (/^locked:/.test(e.message)) return false; }
+  }
+}
+async function itemSetLock(it) {
+  for (;;) {
+    const v = await pinSheet(`رمز برای «${it.name}»`, `بعد از این، ${it.isDir ? "این پوشه و هرچه داخلش است" : "این فایل"} فقط با رمز باز و دانلود می‌شود؛ برای همه، حتی مدیر. <b>اگر رمز فراموش شود، از داخل برنامه راهی برای باز کردن نیست.</b>`, [{id: "slPin", label: "رمز (۴ تا ۶۴ حرف)"}, {id: "slPin2", label: "تکرار رمز"}], "گذاشتن رمز");
+    if (!Array.isArray(v)) return;
+    if ([...v[0]].length < 4) { toast("رمز باید دست‌کم ۴ حرف باشد", "err"); continue; }
+    if (v[0] !== v[1]) { toast("تکرار رمز یکسان نیست", "err"); continue; }
+    await api("/api/itemlock", {op: "set", path: join(S.cur, it.name), pin: v[0]}); toast("رمز گذاشته شد"); return load(S.cur);
+  }
+}
+async function itemRemoveLock(it) {
+  const v = await pinSheet(`برداشتن رمز «${it.name}»`, "بعد از برداشتن رمز، هر کسی که به این پوشه دسترسی دارد آن را می‌بیند.", [{id: "rlPin", label: "رمز فعلی"}], "برداشتن رمز");
+  if (!Array.isArray(v) || !v[0]) return;
+  await api("/api/itemlock", {op: "remove", path: join(S.cur, it.name), pin: v[0]}); toast("رمز برداشته شد"); return load(S.cur);
+}
 const LOCKED_MSG = "این پوشه سری است؛ اول رمز پوشه را بزنید";
 async function api(url, body) {
   const r = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {cache: "no-store"});
@@ -676,7 +705,7 @@ async function api(url, body) {
   if (!r.ok) throw new Error(errFa(j.error || r.statusText));
   return j;
 }
-const errFa = e => ({"invalid name": "نام نامعتبر است", "name already exists": "این نام از قبل وجود دارد", "cannot create folder (exists?)": "پوشه ساخته نشد؛ شاید از قبل وجود دارد", "read-only mode": "سرور در حالت فقط‌خواندنی است", "folder not found": "پوشه پیدا نشد", "cannot delete": "حذف انجام نشد", "cannot rename": "تغییر نام انجام نشد", "private folder": "این پوشه اختصاصی است و شما به آن دسترسی ندارید", "admin only": "فقط مدیران به این بخش دسترسی دارند", "server only": "فقط روی خود سرور قابل تغییر است", "folder not empty": "پوشه‌ی این سیستم خالی نیست؛ اول فایل‌هایش را حذف کنید", "ip required": "حداقل یک IP وارد کنید", "invalid path": "مسیر نامعتبر است", "upload failed": "ذخیره‌ی فایل روی سرور انجام نشد", "bad upload": "آپلود نامعتبر بود", "upload interrupted": "آپلود نیمه‌کاره قطع شد", "not found": "پیدا نشد", "folder locked": LOCKED_MSG, "wrong pin": "رمز پوشه نادرست است", "owner only": "فقط صاحب پوشه می‌تواند این کار را بکند", "invalid pin": "رمز پوشه باید ۴ تا ۶۴ حرف باشد", "invalid level": "سطح محرمانگی نامعتبر است", "changed, try again": "همزمان تغییر کرد؛ دوباره امتحان کنید"}[e] || (/^ip already used by /.test(e) ? "این IP قبلا برای «" + e.slice(19) + "» ثبت شده" : /^invalid ip: /.test(e) ? "IP نامعتبر: " + e.slice(12) : e));
+const errFa = e => ({"invalid name": "نام نامعتبر است", "name already exists": "این نام از قبل وجود دارد", "cannot create folder (exists?)": "پوشه ساخته نشد؛ شاید از قبل وجود دارد", "read-only mode": "سرور در حالت فقط‌خواندنی است", "folder not found": "پوشه پیدا نشد", "cannot delete": "حذف انجام نشد", "cannot rename": "تغییر نام انجام نشد", "private folder": "این پوشه اختصاصی است و شما به آن دسترسی ندارید", "admin only": "فقط مدیران به این بخش دسترسی دارند", "server only": "فقط روی خود سرور قابل تغییر است", "folder not empty": "پوشه‌ی این سیستم خالی نیست؛ اول فایل‌هایش را حذف کنید", "ip required": "حداقل یک IP وارد کنید", "invalid path": "مسیر نامعتبر است", "upload failed": "ذخیره‌ی فایل روی سرور انجام نشد", "bad upload": "آپلود نامعتبر بود", "upload interrupted": "آپلود نیمه‌کاره قطع شد", "not found": "پیدا نشد", "folder locked": LOCKED_MSG, "wrong pin": "رمز پوشه نادرست است", "owner only": "فقط صاحب پوشه می‌تواند این کار را بکند", "invalid pin": "رمز پوشه باید ۴ تا ۶۴ حرف باشد", "invalid level": "سطح محرمانگی نامعتبر است", "changed, try again": "همزمان تغییر کرد؛ دوباره امتحان کنید", "item locked": "این مورد رمز دارد؛ اول رمزش را وارد کنید", "has locked items": "این مورد (یا چیزی داخلش) رمز دارد؛ اول رمز را بردارید", "already locked": "این مورد از قبل رمز دارد", "only in unit or personal folders": "رمز فقط در پوشه‌ی واحد یا پوشه‌ی شخصی گذاشته می‌شود"}[e] || (/^ip already used by /.test(e) ? "این IP قبلا برای «" + e.slice(19) + "» ثبت شده" : /^invalid ip: /.test(e) ? "IP نامعتبر: " + e.slice(12) : e));
 
 /* ---------- toasts ---------- */
 function toast(msg, type = "ok") {
@@ -761,21 +790,21 @@ function render() {
       return `<div class="gc ${S.sel.has(it.name) ? "sel" : ""}" data-n="${esc(it.name)}">
         <label class="cb"><input type="checkbox" ${S.sel.has(it.name) ? "checked" : ""}></label>
         <div class="pv" data-open>${thumb(it, p)}</div>
-        <div class="meta"><div><b title="${esc(it.name)}">${esc(it.name)}</b><small class="num">${it.isDir ? "پوشه" : fmt(it.size)}</small></div>
+        <div class="meta"><div><b title="${esc(it.name)}">${esc(it.name)}${lockBadge(it)}</b><small class="num">${it.isDir ? "پوشه" : fmt(it.size)}</small></div>
         <button class="btn ghost sm icon" data-more>${icon("more")}</button></div></div>`;
     }).join("") + "</div>";
   } else {
     const all = list.length && list.every(i => S.sel.has(i.name)), some = list.some(i => S.sel.has(i.name));
     const sh = (k, t, c) => `<div class="${c || ""}"><button data-sort="${k}" class="${S.sort.k === k ? "on" + (S.sort.asc ? " asc" : "") : ""}">${t}${icon("down")}</button></div>`;
     const dl = list.filter(i => i.isDir), fl = list.filter(i => !i.isDir);
-    const fcards = dl.length ? `<h2 class="sec">پوشه‌ها</h2><div class="fcards ${S.sel.size ? "selecting" : ""}">` + dl.map(it => `<div class="fcard ${S.sel.has(it.name) ? "sel" : ""}" data-n="${esc(it.name)}" title="${esc(it.name)} · ${when(it.mtime)}"><label class="cb"><input type="checkbox" ${S.sel.has(it.name) ? "checked" : ""}></label><span class="fc-ic" data-open>${FOLDER}</span><span class="fc-n" data-open><b>${esc(it.name)}</b></span><button class="btn ghost sm icon more" data-more>${icon("more")}</button></div>`).join("") + `</div>` : "";
+    const fcards = dl.length ? `<h2 class="sec">پوشه‌ها</h2><div class="fcards ${S.sel.size ? "selecting" : ""}">` + dl.map(it => `<div class="fcard ${S.sel.has(it.name) ? "sel" : ""}" data-n="${esc(it.name)}" title="${esc(it.name)} · ${when(it.mtime)}"><label class="cb"><input type="checkbox" ${S.sel.has(it.name) ? "checked" : ""}></label><span class="fc-ic" data-open>${FOLDER}</span><span class="fc-n" data-open><b>${esc(it.name)}</b></span>${lockBadge(it)}<button class="btn ghost sm icon more" data-more>${icon("more")}</button></div>`).join("") + `</div>` : "";
     list = fl;
     v.innerHTML = fcards + (fl.length ? `<h2 class="sec">فایل‌ها</h2>` : "") + (!fl.length ? "" : `<div class="panel ${S.sel.size ? "selecting" : ""}"><div class="thead"><label class="cb"><input type="checkbox" id="selAll" ${all ? "checked" : ""}></label>${sh("name", "نام")}${sh("mtime", "آخرین تغییر", "hd-d")}${sh("size", "اندازه", "hd-s")}<div></div></div>` +
       list.map(it => {
         const p = join(S.cur, it.name), meta = it.isDir ? "پوشه" : fmt(it.size);
         return `<div class="tr ${S.sel.has(it.name) ? "sel" : ""}" data-n="${esc(it.name)}">
           <label class="cb"><input type="checkbox" ${S.sel.has(it.name) ? "checked" : ""}></label>
-          <div class="cell-n"><div class="fi" data-open>${thumb(it, p)}</div><div class="nm" data-open><b title="${esc(it.name)}">${esc(it.name)}</b><small class="num">${meta} · ${when(it.mtime)}</small></div></div>
+          <div class="cell-n"><div class="fi" data-open>${thumb(it, p)}</div><div class="nm" data-open><b title="${esc(it.name)}">${esc(it.name)}${lockBadge(it)}</b><small class="num">${meta} · ${when(it.mtime)}</small></div></div>
           <div class="cell-d num">${when(it.mtime)}</div>
           <div class="cell-s num">${it.isDir ? "—" : fmt(it.size)}</div>
           <div><button class="btn ghost sm icon more" data-more>${icon("more")}</button></div></div>`;
@@ -856,6 +885,7 @@ function showMenu(r, it) {
   m.innerHTML = multi
     ? b("zip", "download", `دانلود ${faNum(S.sel.size)} مورد (zip)`) + (S.ro ? "" : "<hr>" + b("del", "trash", "حذف موارد انتخاب‌شده", "Del", "dz"))
     : (it.isDir ? b("open", "open", "باز کردن", "Enter") + b("zip", "zip", "دانلود به‌صورت zip") : b("open", "eye", "پیش‌نمایش", "Enter") + b("dl", "download", "دانلود")) +
+      (it.locked ? "<hr>" + (it.open ? b("relock", "lock", "قفل کردن دوباره") : b("unlock", "lock", "باز کردن با رمز")) + (S.ro ? "" : b("unlockrm", "lock", "برداشتن رمز")) : canLockHere() ? "<hr>" + b("setlock", "lock", "گذاشتن رمز") : "") +
       (S.ro ? "" : "<hr>" + b("ren", "edit", "تغییر نام", "F2") + b("del", "trash", "حذف", "Del", "dz"));
   m.classList.add("show");
   const W = m.offsetWidth, H = m.offsetHeight;
@@ -878,6 +908,11 @@ addEventListener("resize", hideMenu); $("#content").addEventListener("scroll", h
 function selected() { return S.items.filter(i => S.sel.has(i.name)); }
 async function act(a, it) {
   try {
+    if (a === "setlock") return itemSetLock(it);
+    if (a === "unlockrm") return itemRemoveLock(it);
+    if (a === "relock") { await api("/api/itemlock", {op: "lock", path: join(S.cur, it.name)}); toast("دوباره قفل شد"); return load(S.cur); }
+    if (a === "unlock") { if (await itemUnlock(it)) render(); return; }
+    if (S.sel.size <= 1 && shut(it) && a !== "del" && !await itemUnlock(it)) return;
     if (a === "open") return open(it);
     if (a === "dl") return download(it);
     if (a === "zip") return zipDl(S.sel.size > 1 ? selected().map(i => i.name) : [it.name]);
@@ -917,10 +952,11 @@ async function mkdir() {
 /* ---------- preview ---------- */
 let PV = {list: [], i: 0};
 const noOpen = it => /^(html?|xhtml|shtml|mht|mhtml|svg|svgz|xml|xsl|js|mjs|hta)$/.test(ext(it.name));
-function open(it) {
+async function open(it) {
+  if (shut(it)) { if (!await itemUnlock(it)) return; render(); }
   if (it.isDir) return load(join(S.cur, it.name));
   if (noOpen(it)) return download(it); // web pages: download only, never opened
-  const list = visible().filter(i => !i.isDir && !noOpen(i));
+  const list = visible().filter(i => !i.isDir && !noOpen(i) && !shut(i));
   PV = {list, i: list.findIndex(i => i.name === it.name)};
   $("#pvw").classList.add("show"); showPv();
 }

@@ -612,7 +612,7 @@ func statEntry(p, name string) (entry, bool) {
 		if p == root {
 			name = "/"
 		}
-		return entry{name, true, 0, st.ModTime().Unix()}, true
+		return entry{Name: name, IsDir: true, ModTime: st.ModTime().Unix()}, true
 	}
 	f, err := os.Open(p)
 	if err != nil {
@@ -623,7 +623,7 @@ func statEntry(p, name string) (entry, bool) {
 	if err != nil {
 		return entry{}, false
 	}
-	return entry{m.Name, false, m.Size, st.ModTime().Unix()}, true
+	return entry{Name: m.Name, Size: m.Size, ModTime: st.ModTime().Unix()}, true
 }
 
 func mlsdLine(e entry) string {

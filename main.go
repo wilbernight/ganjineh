@@ -33,7 +33,7 @@ var faviconSVG []byte
 //go:embed assets
 var assetsFS embed.FS
 
-const version = "5.4"
+const version = "5.5"
 
 var (
 	root     string
@@ -45,6 +45,8 @@ type entry struct {
 	IsDir   bool   `json:"isDir"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime"`
+	Locked  bool   `json:"locked,omitempty"` // has a password (locks.go)
+	Open    bool   `json:"open,omitempty"`   // ...entered in this login
 }
 
 func main() {
@@ -121,6 +123,7 @@ func main() {
 		fmt.Println(" !!", err)
 	}
 	loadTrash()
+	loadLocks()
 	go keepRunning("recycle bin cleanup", trashJanitor)
 	pairCode, pairErr := setupAppsync(*appsyncPair)
 	root, err = filepath.Abs(*dir)
@@ -220,6 +223,7 @@ func main() {
 	mux.HandleFunc("/api/rename", handleRename)
 	mux.HandleFunc("/dl/", handleDownload)
 	mux.HandleFunc("/api/zip", handleZip)
+	mux.HandleFunc("/api/itemlock", handleItemLock) // password on one file/folder (unit and personal folders)
 	mux.HandleFunc("/api/users", handleUsers)
 	mux.HandleFunc("/api/secret", handleSecret) // folder owner: confidentiality level, PIN unlock/lock
 	mux.HandleFunc("/api/brand", handleBrand)
@@ -521,7 +525,9 @@ func handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	list := make([]entry, 0, len(items))
 	for _, it := range items {
-		list = append(list, it.entry)
+		e := it.entry
+		e.Locked, e.Open = lockState(r, it.phys)
+		list = append(list, e)
 	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].IsDir != list[j].IsDir {
@@ -535,7 +541,7 @@ func handleList(w http.ResponseWriter, r *http.Request) {
 func handleDownload(w http.ResponseWriter, r *http.Request) {
 	full, _, err := resolve(r, strings.TrimPrefix(r.URL.Path, "/dl"), accRead)
 	if err != nil {
-		http.Error(w, err.Error(), 403)
+		http.Error(w, "403 - "+err.Error(), 403)
 		return
 	}
 	st, err := os.Stat(full)
@@ -630,7 +636,7 @@ func handleMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir, _, err := resolve(r, q.Path, accWrite)
-	if err != nil && errors.Is(err, errForbidden) {
+	if err != nil && (errors.Is(err, errForbidden) || errors.Is(err, errItemLocked)) {
 		resolveFail(w, err)
 		return
 	}
@@ -654,12 +660,16 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full, sr, err := resolve(r, q.Path, accModify)
-	if errors.Is(err, errForbidden) {
+	if errors.Is(err, errForbidden) || errors.Is(err, errItemLocked) {
 		resolveFail(w, err)
 		return
 	}
 	if err != nil || full == sr {
 		fail(w, 400, "invalid path")
+		return
+	}
+	if hasLocksIn(full) { // never into the recycle bin with its password gone
+		fail(w, 400, "has locked items")
 		return
 	}
 	if err := toTrash(full, sr, q.Path, clientIP(r)); err != nil { // recycle bin, not erased
@@ -679,7 +689,7 @@ func handleRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full, sr, err := resolve(r, q.Path, accModify)
-	if errors.Is(err, errForbidden) {
+	if errors.Is(err, errForbidden) || errors.Is(err, errItemLocked) {
 		resolveFail(w, err)
 		return
 	}
@@ -699,6 +709,7 @@ func handleRename(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "cannot rename")
 		return
 	}
+	moveLocks(r, full, filepath.Join(filepath.Dir(full), nameID(q.Name)))
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

@@ -13,7 +13,7 @@ import (
 // whole folder when no names are given. Files are decrypted on the fly.
 func handleZip(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	dir, _, err := resolve(r, q.Get("path"), accRead)
+	dir, sr, err := resolve(r, q.Get("path"), accRead)
 	if err != nil {
 		http.Error(w, "not allowed", 403)
 		return
@@ -48,14 +48,20 @@ func handleZip(w http.ResponseWriter, r *http.Request) {
 
 	zw := zip.NewWriter(w)
 	defer zw.Close()
+	skip := func(phys string) bool { // items with a password not entered in this login stay out
+		return sr != root && sr != inboxRoot() && checkItemLocks(r, phys, sr) != nil
+	}
 	for _, it := range items {
-		if addZip(zw, it, it.Name) != nil {
+		if skip(it.phys) {
+			continue
+		}
+		if addZip(zw, it, it.Name, skip) != nil {
 			return
 		}
 	}
 }
 
-func addZip(zw *zip.Writer, it vEntry, rel string) error {
+func addZip(zw *zip.Writer, it vEntry, rel string, skip func(string) bool) error {
 	hdr := &zip.FileHeader{Name: rel, Method: zip.Store, Modified: time.Unix(it.ModTime, 0).In(time.Local)}
 	if it.IsDir {
 		hdr.Name += "/"
@@ -64,7 +70,10 @@ func addZip(zw *zip.Writer, it vEntry, rel string) error {
 		}
 		kids, _ := listDir(it.phys)
 		for _, k := range kids {
-			if err := addZip(zw, k, rel+"/"+k.Name); err != nil {
+			if skip(k.phys) {
+				continue
+			}
+			if err := addZip(zw, k, rel+"/"+k.Name, skip); err != nil {
 				return err
 			}
 		}

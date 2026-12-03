@@ -620,7 +620,7 @@ func listDir(dir string) ([]vEntry, error) {
 			if err != nil {
 				continue
 			}
-			out = append(out, vEntry{entry{n, true, 0, info.ModTime().Unix()}, p})
+			out = append(out, vEntry{entry{Name: n, IsDir: true, ModTime: info.ModTime().Unix()}, p})
 			continue
 		}
 		f, err := os.Open(p)
@@ -632,7 +632,7 @@ func listDir(dir string) ([]vEntry, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, vEntry{entry{m.Name, false, m.Size, info.ModTime().Unix()}, p})
+		out = append(out, vEntry{entry{Name: m.Name, Size: m.Size, ModTime: info.ModTime().Unix()}, p})
 	}
 	return out, nil
 }

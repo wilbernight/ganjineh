@@ -42,9 +42,9 @@ body{background:var(--surface)}
 @keyframes nb-rip{to{transform:scale(2.6);opacity:0}}
 .nav{display:flex;flex-direction:column;gap:1px;padding-inline-end:12px}
 .nav h6{margin:14px 0 4px;padding:12px 28px 0;border-top:1px solid var(--border);font-size:13px;font-weight:600;color:var(--text-3)}
-.nav button{display:flex;align-items:center;gap:18px;height:40px;padding:0 26px;border:0;border-radius:0 999px 999px 0;background:none;color:var(--text);cursor:pointer;text-align:start;font-size:14.5px;font-weight:500;min-width:0}
+.nav button{display:flex;align-items:center;gap:18px;min-height:40px;padding:6px 26px;border:0;border-radius:0 999px 999px 0;background:none;color:var(--text);cursor:pointer;text-align:start;font-size:14.5px;font-weight:500;min-width:0}
 [dir="rtl"] .nav button{border-radius:999px 0 0 999px}
-.nav button span.l{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav button span.l{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 .nav button:hover{background:var(--surface-2)}
 .nav button.on{color:var(--on-soft);background:var(--primary-soft);font-weight:700}
 .nav button svg.i{width:20px;height:20px;color:var(--text-2)}
@@ -1102,10 +1102,10 @@ const LEVELS = [
   {t: "سری", d: "فقط صاحب پوشه، و فقط با رمز پوشه. هیچ مدیری، حتی خودِ سرور، آن را نمی‌بیند.", ic: "lock"},
 ];
 const lvlTag = p => p && p.level ? `<span class="lvtag l${p.level}">${icon(LEVELS[p.level].ic)}${LEVELS[p.level].t}</span>` : "";
-function pinSheet(title, text, fields, okText) {
+function pinSheet(title, text, fields, okText, extra) {
   const pr = sheet(`<div class="ic">${icon("lock")}</div><h3>${esc(title)}</h3><p>${text}</p>
     ${fields.map(f => `<div class="field"><label for="${f.id}">${esc(f.label)}</label><input class="input" id="${f.id}" type="password" dir="ltr" autocomplete="off" maxlength="64"></div>`).join("")}
-    <div class="acts"><button class="btn" data-r="">انصراف</button><button class="btn primary" id="pinOk">${esc(okText)}</button></div>`);
+    <div class="acts">${extra ? `<button class="btn" data-r="${esc(extra.r)}">${esc(extra.t)}</button>` : ""}<button class="btn" data-r="">انصراف</button><button class="btn primary" id="pinOk">${esc(okText)}</button></div>`);
   const d = $("#dlg"), go = () => d.done(fields.map(f => $("#" + f.id).value));
   $("#pinOk").onclick = go;
   d.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); go(); } });
@@ -1117,11 +1117,23 @@ async function unlockDlg(id) {
   const p = S.people.find(x => x.id === id);
   if (!p) return false;
   for (;;) {
-    const v = await pinSheet(`پوشه‌ی سری «${p.name}»`, "این پوشه فقط با رمز پوشه باز می‌شود و تا وقتی از حساب خارج نشوید باز می‌ماند.", [{id: "pinIn", label: "رمز پوشه"}], "باز کردن");
+    const v = await pinSheet(`پوشه‌ی سری «${p.name}»`, "این پوشه فقط با رمز پوشه باز می‌شود و تا وقتی از حساب خارج نشوید باز می‌ماند." + (p.reset ? " <b>مدیر اجازه‌ی تعیین رمز جدید را داده است.</b>" : " اگر رمز را فراموش کرده‌اید، از مدیر بخواهید «اجازه‌ی ریست رمز» را برای این پوشه فعال کند."), [{id: "pinIn", label: "رمز پوشه"}], "باز کردن", p.reset ? {r: "reset", t: "رمز را فراموش کرده‌ام"} : null);
+    if (v === "reset") return resetPinDlg(p);
     if (!Array.isArray(v)) return false;
     if (!v[0]) continue;
     try { await api("/api/secret", {op: "unlock", id, pin: v[0]}); await refreshInfo(); return true; }
     catch (e) { if (e.message === "login") return false; toast(/^locked:/.test(e.message) ? "تلاش‌های نادرست زیاد شد؛ " + faNum(Math.ceil(+e.message.slice(7) / 60)) + " دقیقه دیگر امتحان کنید" : e.message, "err"); if (/^locked:/.test(e.message)) return false; }
+  }
+}
+// resetPinDlg: forgotten PIN, after an admin allowed a reset (own computer only)
+async function resetPinDlg(p) {
+  for (;;) {
+    const v = await pinSheet(`رمز جدید برای «${p.name}»`, "فایل‌های پوشه سر جایشان می‌مانند. این اجازه فقط یک بار و فقط روی همین سیستم کار می‌کند.", [{id: "rpNew", label: "رمز جدید (۴ تا ۶۴ حرف)"}, {id: "rpNew2", label: "تکرار رمز"}], "ذخیره‌ی رمز جدید");
+    if (!Array.isArray(v)) return false;
+    if ([...v[0]].length < 4) { toast("رمز باید دست‌کم ۴ حرف باشد", "err"); continue; }
+    if (v[0] !== v[1]) { toast("تکرار رمز یکسان نیست", "err"); continue; }
+    try { await api("/api/secret", {op: "reset", id: p.id, newPin: v[0]}); toast("رمز جدید ذخیره شد"); await refreshInfo(); return true; }
+    catch (e) { if (e.message === "login") return false; toast(e.message === "reset not allowed" ? "اجازه‌ی ریست تمام شده یا لغو شده است؛ دوباره از مدیر بخواهید" : e.message, "err"); return false; }
   }
 }
 // levelDlg: the owner changes the confidentiality level (and PIN) of their folder
@@ -1164,7 +1176,8 @@ function renderSpaces() {
   const item = (p, ic, label, tag) => `<button class="${root === p ? "on" : ""}" data-s="${esc(p)}">${ic}<span class="l">${esc(label)}</span>${tag ? `<span class="tg">${tag}</span>` : ""}</button>`;
   const units = S.people.filter(p => isUnit(p) && (p.member || p.locked)), others = S.people.filter(p => !isUnit(p) && (!S.me || p.id !== S.me.id));
   const lt = p => p && p.level ? `<span title="${LEVELS[p.level].t}">${icon(p.member ? LEVELS[p.level].ic : "lock").replace('class="i"', 'class="i" style="width:14px;height:14px"')}</span>` : "";
-  let h = S.shared ? item("/", icon("globe"), "فضای مشترک همه‌ی واحدها") : "";
+  let h = `<button data-s="${esc(homePath())}" class="home">${icon("home")}<span class="l">صفحه‌ی اصلی</span></button>`; // the user's own unit (see homePath)
+  h += S.shared ? item("/", icon("globe"), "فضای مشترک همه‌ی واحدها") : "";
   if (S.me) h += item("/:" + S.me.id, icon("lock"), "پوشه‌ی من", lt(S.people.find(p => p.id === S.me.id)));
   if (S.inbox) h += item("/:inbox", icon("send"), inboxName());
   if (units.length) h += `<h6>واحدها</h6>` + units.map(p => item("/:" + p.id, icon("users"), p.name, lt(p))).join("");
@@ -1386,7 +1399,7 @@ async function adminDlg(tab) {
   const others = data.recent.filter(r => !r.name);
   const persons = data.users.filter(u => !isUnit(u)), units = data.users.filter(isUnit);
   const ipName = ip => { const u = persons.find(x => x.ips.includes(ip)); return u ? u.name : ((data.names && data.names[ip]) || ip); };
-  const row = u => `<div class="pi" style="cursor:default">${avatar(u)}<div class="t"><b>${esc(u.name)}${u.floor ? ` <span class="ftag">${esc(u.floor)}</span>` : ""}${lvlTag(u)}</b><small>${isUnit(u) ? faNum(u.ips.length) + " عضو: " + u.ips.map(ip => esc(ipName(ip))).join("، ") : u.ips.map(ip => esc(ip) + (data.names && data.names[ip] ? " (" + esc(data.names[ip]) + ")" : "")).join("، ")}</small></div><div class="x"><button class="btn ghost sm icon" data-ed="${u.id}" title="ویرایش">${icon("edit")}</button><button class="btn ghost sm icon" data-del="${u.id}" title="حذف">${icon("trash")}</button></div></div>`;
+  const row = u => `<div class="pi" style="cursor:default">${avatar(u)}<div class="t"><b>${esc(u.name)}${u.floor ? ` <span class="ftag">${esc(u.floor)}</span>` : ""}${lvlTag(u)}</b><small>${isUnit(u) ? faNum(u.ips.length) + " عضو: " + u.ips.map(ip => esc(ipName(ip))).join("، ") : u.ips.map(ip => esc(ip) + (data.names && data.names[ip] ? " (" + esc(data.names[ip]) + ")" : "")).join("، ")}</small></div><div class="x">${u.level === 2 ? `<button class="btn ghost sm${u.resetUntil * 1000 > Date.now() ? " on" : ""}" data-rst="${u.id}" title="${u.resetUntil * 1000 > Date.now() ? "اجازه‌ی ریست رمز فعال است؛ برای لغو بزنید" : "اگر صاحب پوشه رمز را فراموش کرده، اجازه دهید روی سیستم خودش رمز جدید بگذارد"}">${icon("lock")}${u.resetUntil * 1000 > Date.now() ? "لغو ریست" : "ریست رمز"}</button>` : ""}<button class="btn ghost sm icon" data-ed="${u.id}" title="ویرایش">${icon("edit")}</button><button class="btn ghost sm icon" data-del="${u.id}" title="حذف">${icon("trash")}</button></div></div>`;
   const sendUrl = location.origin + location.pathname.replace(/\/[^/]*$/, "/") + "s";
   const dayOpts = [0, 7, 14, 30, 60, 90, 180, 365]; if (!dayOpts.includes(data.trashDays)) dayOpts.push(data.trashDays);
   const html = `<div class="ic">${icon("settings")}</div><h3>تنظیمات</h3><p>تنظیمات سرور؛ هر بخش در یک تب.</p>
@@ -1516,6 +1529,13 @@ async function adminDlg(tab) {
   $("#uName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uFloor").focus(); } };
   $("#uFloor").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uIp").focus(); } };
   d.querySelectorAll("[data-use]").forEach(b => b.onclick = () => { addIps(b.dataset.use); if (!kind && !$("#uName").value && b.dataset.nm) $("#uName").value = b.dataset.nm; (kind || $("#uName").value ? $("#uIp") : $("#uName")).focus(); });
+  d.querySelectorAll("[data-rst]").forEach(b => b.onclick = async () => {
+    const u = data.users.find(x => x.id === b.dataset.rst), on = !(u.resetUntil * 1000 > Date.now());
+    if (on && !await dialog({title: `اجازه‌ی ریست رمز «${u.name}»؟`, text: "صاحب پوشه تا ۲۴ ساعت می‌تواند فقط روی سیستم خودش، بدون رمز قبلی، رمز جدید بگذارد. شما رمز را نمی‌بینید و به پوشه دسترسی پیدا نمی‌کنید. اگر IP پوشه عوض شود، این اجازه لغو می‌شود.", ok: "فعال کردن", ic: "lock"})) return reopen();
+    try { await api("/api/users", {op: "pinreset", id: u.id, name: on ? "on" : "off"}); toast(on ? "اجازه‌ی ریست رمز فعال شد (۲۴ ساعت)" : "اجازه‌ی ریست رمز لغو شد"); }
+    catch (e) { if (e.message !== "login") toast(/^ips changed:/.test(e.message) ? "IP این پوشه به‌تازگی عوض شده؛ ریست رمز تا " + faNum(Math.ceil(+e.message.slice(12) / 86400)) + " روز دیگر ممکن نیست" : e.message, "err"); }
+    reopen();
+  });
   d.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => { const u = data.users.find(x => x.id === b.dataset.ed); editing = u.id; setKind(u.kind || "", true); $("#uName").value = u.name; $("#uFloor").value = u.floor || ""; $("#uLevel").value = String(u.level || 0); $("#uLevel").disabled = u.level === 2 || (u.level === 1 && !data.server); chips = u.ips.slice(); $("#uIp").value = ""; drawChips(); $("#uAdd").innerHTML = icon("check") + "ذخیره"; $("#uName").focus(); });
   d.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const u = data.users.find(x => x.id === b.dataset.del);

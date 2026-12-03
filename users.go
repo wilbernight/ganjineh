@@ -48,6 +48,10 @@ type user struct {
 	// lvlNormal, lvlConfidential (no admin except the server PC), lvlSecret (owner + PIN only)
 	Level int    `json:"level,omitempty"`
 	Pin   string `json:"pin,omitempty"` // lvlSecret: scrypt hash of the owner's PIN (never sent to browsers)
+	// forgotten PIN: an admin allows a reset that only the owner's own computer can use (see pinreset in secret.go)
+	ResetUntil int64    `json:"resetUntil,omitempty"` // unix time the permission ends
+	ResetIPs   []string `json:"resetIps,omitempty"`   // the folder's IPs when it was allowed (any change cancels it)
+	IPAt       int64    `json:"ipAt,omitempty"`       // when the IPs of this secret folder last changed
 }
 
 // cleanFloor normalizes a floor name: single spaces, at most 30 letters.
@@ -414,6 +418,7 @@ type person struct {
 	Level  int    `json:"level,omitempty"`  // confidentiality level of the folder
 	Owner  bool   `json:"owner,omitempty"`  // this client owns it (may change its level)
 	Locked bool   `json:"locked,omitempty"` // secret folder of this client, PIN not entered yet
+	Reset  bool   `json:"reset,omitempty"`  // owner only: an admin allowed setting a new PIN (forgotten PIN)
 }
 
 // infoUsers adds the user part of /api/info.
@@ -432,6 +437,7 @@ func infoUsers(r *http.Request, m map[string]any) {
 		u := &users[i]
 		p := person{ID: u.ID, Name: u.Name, Kind: u.Kind, Member: canOpenSpace(r, u), Floor: u.Floor, Level: u.Level, Owner: isOwner(r, u)}
 		p.Locked = p.Owner && !p.Member && u.Level == lvlSecret
+		p.Reset = p.Owner && pinResetOpen(u)
 		if p.Member {
 			p.Send = u.Send
 		}
@@ -562,6 +568,23 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 		log.Printf("allowed IP ranges now: %v (empty = everyone; the server itself always)", txt)
 		writeJSON(w, map[string]any{"ok": true, "allow": txt})
 		return
+	case "pinreset": // forgotten secret-folder PIN: allow (name "on") or cancel (name "off") a reset by the owner
+		u := userByID(q.ID)
+		if u == nil || u.Level != lvlSecret {
+			fail(w, 404, "not found")
+			return
+		}
+		if q.Name == "off" {
+			u.ResetUntil, u.ResetIPs = 0, nil
+			log.Printf("PIN reset for secret folder %q cancelled by %s", u.Name, clientIP(r))
+			break
+		}
+		if msg := pinResetBlocked(u); msg != "" {
+			fail(w, http.StatusForbidden, msg)
+			return
+		}
+		u.ResetUntil, u.ResetIPs = time.Now().Add(pinResetFor).Unix(), append([]string{}, u.IPs...)
+		log.Printf("PIN reset for secret folder %q allowed by %s (owner's computer only, %v)", u.Name, clientIP(r), pinResetFor)
 	case "shared": // who may open the all-units shared space: everyone, or chosen units (admins always)
 		lim, ids := q.Name == "units", []string{}
 		for _, id := range q.IPs { // unit ids, not IPs, for this op
@@ -672,6 +695,10 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if old != nil {
+			if old.Level == lvlSecret && !sameIPs(old.IPs, ips) { // new IPs cancel a PIN reset and delay the next one
+				old.IPAt, old.ResetUntil, old.ResetIPs = time.Now().Unix(), 0, nil
+				log.Printf("secret folder %q moved to IPs %v by %s", old.Name, ips, clientIP(r))
+			}
 			old.Name, old.IPs, old.Floor, old.Level = name, ips, floor, level
 		} else {
 			users = append(users, user{ID: strings.ToLower(idEnc.EncodeToString(randBytes(5))), Name: name, IPs: ips, Kind: kind, Floor: floor, Level: level})

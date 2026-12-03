@@ -42,6 +42,30 @@ const (
 
 var errLocked = errors.New("folder locked")
 
+// Forgotten PIN: an admin can allow a reset (users op "pinreset"); then the
+// owner's own computer may set a new PIN without the old one, for
+// pinResetFor. The admin never learns or sets the PIN. So that an admin
+// cannot move the folder to their own IP and reset it, the permission is
+// tied to the folder's IPs at that moment (any change cancels it), and it
+// cannot be given within pinResetWait after the IPs of the folder changed.
+const (
+	pinResetFor  = 24 * time.Hour
+	pinResetWait = 7 * 24 * time.Hour
+)
+
+// pinResetBlocked: why a reset may not be allowed now ("" = it may), usersMu held.
+func pinResetBlocked(u *user) string {
+	if u.IPAt > 0 && time.Since(time.Unix(u.IPAt, 0)) < pinResetWait {
+		return fmt.Sprintf("ips changed:%d", int64(pinResetWait.Seconds())-int64(time.Since(time.Unix(u.IPAt, 0)).Seconds()))
+	}
+	return ""
+}
+
+// pinResetOpen: the owner may set a new PIN now (usersMu held).
+func pinResetOpen(u *user) bool {
+	return u.Level == lvlSecret && u.ResetUntil > time.Now().Unix() && sameIPs(u.IPs, u.ResetIPs)
+}
+
 // hashPin: "salt$key", both base64 (scrypt N=2^15, r=8, p=1).
 func hashPin(pin string) string {
 	salt := randBytes(16)
@@ -149,6 +173,8 @@ func adminLevelCheck(r *http.Request, old *user, level int, ips []string) string
 //	{op:"lock", id}                        close it again
 //	{op:"level", id, level, pin, newPin}   change the level / PIN
 //	                                       (pin = current PIN when it is secret now)
+//	{op:"reset", id, newPin}               new PIN without the old one, only while
+//	                                       an admin allowed it (forgotten PIN)
 func handleSecret(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		fail(w, http.StatusMethodNotAllowed, "POST required")
@@ -173,6 +199,38 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curLevel, curPin, name := u.Level, u.Pin, u.Name
+	if q.Op == "reset" {
+		if !pinResetOpen(u) {
+			usersMu.Unlock()
+			fail(w, http.StatusForbidden, "reset not allowed")
+			return
+		}
+		if !validPin(q.NewPin) {
+			usersMu.Unlock()
+			fail(w, 400, "invalid pin")
+			return
+		}
+		usersMu.Unlock()
+		h := hashPin(q.NewPin) // slow (scrypt): outside the lock
+		usersMu.Lock()
+		u = userByID(q.ID)
+		if u == nil || !isOwner(r, u) || !pinResetOpen(u) || u.Pin != curPin {
+			usersMu.Unlock()
+			fail(w, http.StatusConflict, "changed, try again")
+			return
+		}
+		u.Pin, u.ResetUntil, u.ResetIPs = h, 0, nil
+		err := saveUsers()
+		usersMu.Unlock()
+		if err != nil {
+			fail(w, 500, "cannot save")
+			return
+		}
+		setUnlocked(r, q.ID, true)
+		log.Printf("secret folder %q: new PIN set by its owner %s after an admin-allowed reset", name, clientIP(r))
+		writeJSON(w, map[string]bool{"ok": true})
+		return
+	}
 	usersMu.Unlock()
 
 	if q.Op == "lock" {
@@ -239,7 +297,7 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "changed, try again")
 		return
 	}
-	u.Level, u.Pin = q.Level, newHash
+	u.Level, u.Pin, u.ResetUntil, u.ResetIPs = q.Level, newHash, 0, nil
 	err := saveUsers()
 	usersMu.Unlock()
 	if err != nil {

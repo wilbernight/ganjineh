@@ -328,6 +328,34 @@ h2.sec:not(:first-child){margin-top:30px}
 .pi .t b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pi .t small{display:block;color:var(--text-3);font-size:13px}
 .pi .x{display:flex;gap:4px}
+.ftag{display:inline-block;margin-inline-start:6px;padding:0 7px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:600;vertical-align:middle}
+/* send to: search + floors */
+.psearch{position:relative;display:flex;align-items:center;margin:0 0 12px}
+.psearch>svg.i{position:absolute;inset-inline-start:14px;width:18px;height:18px;color:var(--text-3);pointer-events:none}
+.psearch input{height:48px;width:100%;padding:0 44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);font:inherit;font-size:15.5px;color:var(--text);outline:0;transition:.15s}
+.psearch input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft);background:var(--surface)}
+.psearch input::-webkit-search-cancel-button{display:none}
+.psearch #pqn{position:absolute;inset-inline-end:14px;font-size:13px;color:var(--text-3)}
+#pres{min-height:min(52vh,420px);align-content:start}
+#pres .sec-t{margin:4px 2px 0}
+.rcnt{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px}
+.rc{display:flex;flex-direction:column;align-items:center;gap:6px;width:76px;flex:none;padding:8px 4px;border:1px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;color:var(--text)}
+.rc:hover{border-color:var(--primary);background:var(--primary-soft)}
+.rc .av{width:36px;height:36px;font-size:15px}
+.rc span{max-width:100%;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flr{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden;flex:none}
+.flr.on{border-color:var(--primary)}
+.flr-h{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:none;cursor:pointer;color:var(--text);text-align:start;font:inherit}
+.flr-h:hover{background:var(--primary-soft)}
+.flr-h b{flex:1;font-weight:700}
+.flr-h small{color:var(--text-3);font-size:13px}
+.flr-h>svg.i:last-child{width:18px;height:18px;color:var(--text-3);transition:transform .15s}
+.flr.on .flr-h>svg.i:last-child{transform:rotate(180deg)}
+.flr-i{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--primary-soft);color:var(--primary)}
+.flr-i svg{width:17px;height:17px}
+.flr-b{display:flex;flex-direction:column;gap:6px;padding:4px 10px 10px}
+.flr-b .pi{padding:8px 10px}
+.flr-b .pi .av{width:32px;height:32px;font-size:14px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
 .two .pi{flex-direction:column;align-items:center;text-align:center;padding:20px 10px;gap:8px}
 .two .pi svg{width:28px;height:28px;color:var(--primary)}
@@ -914,9 +942,11 @@ function enqueue(entries, dest = S.cur) {
   if (S.ro || !entries.length) return;
   if (!UQ.items.some(i => i.st === "wait" || i.st === "up")) { UQ.items = []; UQ.bytes = 0; UQ.done = 0; UQ.t0 = Date.now(); $("#uplList").innerHTML = ""; UQ.made = new Map(); }
   UQ.stopped = false;
+  // files sent to someone else (a person's or unit's folder) go before ordinary uploads
+  const sp = spaceOf(dest), prio = !!sp && sp.kind !== "inbox" && !(S.me && S.me.id === sp.id), to = prio ? sp.name : "";
   for (const {f, rel} of entries) {
     const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
-    UQ.items.push({id: "u" + Math.random().toString(36).slice(2), f, dest: dir ? join(dest, dir) : dest, base: dest, rel, st: "wait"});
+    UQ.items.push({id: "u" + Math.random().toString(36).slice(2), f, dest: dir ? join(dest, dir) : dest, base: dest, rel, st: "wait", prio, to});
   }
   $("#upl").classList.add("show"); $("#upl").classList.remove("min");
   uplHead(); pump();
@@ -937,7 +967,7 @@ function uplRow(u) {
   if (u.row) return u.row;
   const row = document.createElement("div");
   row.className = "ui";
-  row.innerHTML = `<div class="fi">${fileSvg({name: u.f.name})}</div><div class="t"><b title="${esc(u.rel)}">${esc(u.rel)}</b><small class="num">${fmt(u.f.size)}</small><div class="pb"><i></i></div></div><svg class="i st"><use href="#i-upload"/></svg>`;
+  row.innerHTML = `<div class="fi">${fileSvg({name: u.f.name})}</div><div class="t"><b title="${esc(u.rel)}">${esc(u.rel)}</b><small class="num">${fmt(u.f.size)}${u.to ? " · برای «" + esc(u.to) + "»" : ""}</small><div class="pb"><i></i></div></div><svg class="i st"><use href="#i-upload"/></svg>`;
   $("#uplList").prepend(row);
   const rows = $("#uplList").children;
   while (rows.length > MAXROWS) { const last = rows[rows.length - 1]; const o = UQ.items.find(i => i.row === last); if (o) o.row = null; last.remove(); }
@@ -951,9 +981,12 @@ function ensureDir(p, base) {
   UQ.made.set(p, pr);
   return pr;
 }
+// Sends to other people are taken first and may use PRIO_EXTRA more parallel
+// slots, so they start at once even while a big ordinary upload is running.
+const PRIO_EXTRA = 2;
 function pump() {
-  while (!UQ.stopped && UQ.active < PAR) {
-    const u = UQ.items.find(i => i.st === "wait");
+  while (!UQ.stopped) {
+    const u = (UQ.active < PAR + PRIO_EXTRA && UQ.items.find(i => i.st === "wait" && i.prio)) || (UQ.active < PAR && UQ.items.find(i => i.st === "wait" && !i.prio));
     if (!u) break;
     UQ.active++; u.st = "up";
     upOne(u).finally(() => {
@@ -1100,8 +1133,8 @@ function renderMe() {
 /* ---------- upload menu / send to ---------- */
 function upMenu(r, below) {
   const m = $("#menu"), b = (a, ic, t) => `<button data-a="${a}">${icon(ic)}<span>${t}</span></button>`;
-  m.innerHTML = b("up", "upload", "آپلود فایل") + b("dir", "folder-up", "آپلود پوشه (با زیرپوشه‌ها)") + b("mk", "folder-plus", "پوشه‌ی جدید") +
-    (S.people.some(p => !S.me || p.id !== S.me.id) ? "<hr>" + b("send", "send", "ارسال برای شخص یا واحد…") : "");
+  m.innerHTML = (S.people.some(p => !S.me || p.id !== S.me.id) ? b("send", "send", "ارسال برای شخص یا واحد…") + "<hr>" : "") +
+    b("up", "upload", "آپلود فایل") + b("dir", "folder-up", "آپلود پوشه (با زیرپوشه‌ها)") + b("mk", "folder-plus", "پوشه‌ی جدید");
   m.classList.add("show");
   const W = m.offsetWidth, H = m.offsetHeight;
   let x = r.right - W, y = below ? r.top : r.bottom + 6;
@@ -1125,13 +1158,126 @@ function sheet(html, wide) {
     d.done = done;
   });
 }
+/* floors: "زیرزمین ۱" < "همکف" < "طبقه ۱" < "طبقه دوم" < … < named floors < no floor */
+const FLOOR_WORDS = {اول: 1, یکم: 1, دوم: 2, سوم: 3, چهارم: 4, پنجم: 5, ششم: 6, هفتم: 7, هشتم: 8, نهم: 9, دهم: 10, یازدهم: 11, دوازدهم: 12};
+function floorKey(f) {
+  const n = nz(f || "");
+  if (!n) return [3, 0, ""];
+  if (/همکف|لابی|ground|lobby/.test(n)) return [0, 0, n];
+  let v = NaN; const m = n.match(/\d+/);
+  if (m) v = +m[0]; else for (const w in FLOOR_WORDS) if (n.includes(w)) { v = FLOOR_WORDS[w]; break; }
+  if (/زیر ?زمین|منفی|پارکینگ|basement|-\s*\d/.test(n)) v = -(isNaN(v) ? 1 : Math.abs(v));
+  return isNaN(v) ? [1, 0, n] : [0, v, n];
+}
+const floorCmp = (a, b) => { const x = floorKey(a), y = floorKey(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], "fa"); };
+const NO_FLOOR = "__no_floor__";
+/* people search: Persian-aware (ی/ي، ک/ك، نیم‌فاصله، ارقام فارسی)، بی‌فاصله، پیشوند کلمه، یک غلط تایپی */
+function lev1(a, b) { // true when a and b differ by at most one edit
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < la && j < lb) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++d > 1) return false;
+    if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+  }
+  return d + (la - i) + (lb - j) <= 1;
+}
+function peopleIndex(ps) {
+  return ps.map(p => {
+    const name = nz(p.name), floor = nz(p.floor || ""), tag = isUnit(p) ? "واحد" : "";
+    const words = (name + " " + floor + " " + tag).split(" ").filter(Boolean);
+    const fk = floorKey(p.floor); if (floor && fk[0] === 0) words.push(String(fk[1])); // "طبقه سوم" also found by 3
+    return {p, name, words, all: words.join(" "), compact: words.join("")};
+  });
+}
+function searchPeople(idx, q) {
+  const toks = nz(q).split(" ").filter(Boolean);
+  if (!toks.length) return [];
+  const qc = toks.join("");
+  const out = [];
+  for (const e of idx) {
+    let score = 0, ok = true;
+    for (const t of toks) {
+      let s = 0;
+      for (const w of e.words) {
+        if (w === t) { s = Math.max(s, 6); break; }
+        if (w.startsWith(t)) s = Math.max(s, 5);
+        else if (w.includes(t)) s = Math.max(s, 3);
+        else if (t.length >= 4 && (lev1(w, t) || lev1(w.slice(0, t.length), t))) s = Math.max(s, 2);
+      }
+      if (!s && e.compact.includes(t)) s = 2; // "محمدرضا" ↔ "محمد رضا"
+      if (!s) { ok = false; break; }
+      score += s;
+    }
+    if (!ok && e.compact.includes(qc)) { ok = true; score = 2 * toks.length; }
+    if (!ok) continue;
+    if (e.name.startsWith(nz(q))) score += 4; // whole query at the start of the name
+    out.push({e, score});
+  }
+  return out.sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name, "fa")).map(x => x.e.p);
+}
+const RECENT_KEY = "lfs-send-recent";
+const recentGet = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; } };
+const recentAdd = id => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentGet().filter(x => x !== id)].slice(0, 5))); } catch {} };
+
+function pickRecipient() {
+  const ps = S.people.filter(p => !S.me || p.id !== S.me.id);
+  const idx = peopleIndex(ps);
+  const byFloor = new Map();
+  for (const p of ps) { const f = (p.floor || "").trim() || NO_FLOOR; if (!byFloor.has(f)) byFloor.set(f, []); byFloor.get(f).push(p); }
+  for (const l of byFloor.values()) l.sort((a, b) => isUnit(b) - isUnit(a) || a.name.localeCompare(b.name, "fa"));
+  const floors = [...byFloor.keys()].sort((a, b) => a === NO_FLOOR ? 1 : b === NO_FLOOR ? -1 : floorCmp(a, b));
+  const hasFloors = floors.some(f => f !== NO_FLOOR);
+  const recent = recentGet().map(id => ps.find(p => p.id === id)).filter(Boolean);
+  const row = p => `<button class="pi" data-pid="${esc(p.id)}">${avatar(p)}<div class="t"><b>${esc(p.name)}</b><small>${[isUnit(p) ? "پوشه‌ی مشترک واحد" : "", p.floor ? esc(p.floor) : ""].filter(Boolean).join(" · ")}</small></div>${icon("chev")}</button>`;
+  const cnt = l => { const u = l.filter(isUnit).length, n = l.length - u; return [n ? faNum(n) + " نفر" : "", u ? faNum(u) + " واحد" : ""].filter(Boolean).join("، "); };
+  const browse = open => {
+    let h = recent.length ? `<div class="sec-t">اخیرا ارسال شده</div><div class="rcnt">${recent.map(p => `<button class="rc" data-pid="${esc(p.id)}" title="${esc(p.name)}">${avatar(p)}<span>${esc(p.name)}</span></button>`).join("")}</div>` : "";
+    if (!hasFloors) return h + ps.slice().sort((a, b) => isUnit(b) - isUnit(a) || a.name.localeCompare(b.name, "fa")).map(row).join("");
+    h += `<div class="sec-t">طبقه‌ها</div>`;
+    for (const f of floors) {
+      const l = byFloor.get(f), on = f === open;
+      h += `<div class="flr${on ? " on" : ""}"><button class="flr-h" data-fl="${esc(f)}" aria-expanded="${on}"><span class="flr-i">${icon("home")}</span><b>${f === NO_FLOOR ? "بدون طبقه" : esc(f)}</b><small>${cnt(l)}</small>${icon("down")}</button>${on ? `<div class="flr-b">${l.map(row).join("")}</div>` : ""}</div>`;
+    }
+    return h;
+  };
+  return new Promise(res => {
+    let open = floors.length === 1 ? floors[0] : null, hits = [], cur = -1;
+    const pr = sheet(`<div class="ic">${icon("send")}</div><h3>ارسال برای شخص یا واحد</h3><p>فایل‌ها مستقیم به پوشه‌ی آن شخص یا واحد می‌روند و فقط خودشان آن را می‌بینند.${hasFloors ? " طبقه را باز کنید یا نام را جستجو کنید." : ""}</p>
+      <div class="psearch">${icon("search")}<input id="pq" type="search" placeholder="جستجوی نام، واحد یا طبقه…" autocomplete="off" spellcheck="false" aria-label="جستجوی نفرات"><span id="pqn" class="num"></span></div>
+      <div class="plist" id="pres" role="listbox"></div>
+      <div class="acts"><button class="btn" data-r="">انصراف</button></div>`, true);
+    pr.then(v => res(v ? ps.find(p => p.id === v) : null));
+    const d = $("#dlg"), box = $("#pres"), q = $("#pq"), n = $("#pqn");
+    const mark = () => box.querySelectorAll("[data-pid]").forEach((b, i) => b.classList.toggle("on", i === cur));
+    const draw = () => {
+      const t = q.value.trim();
+      if (!t) { box.innerHTML = browse(open); n.textContent = ""; cur = -1; return; }
+      hits = searchPeople(idx, t);
+      n.textContent = hits.length ? faNum(hits.length) : "";
+      box.innerHTML = hits.length ? hits.slice(0, 80).map(row).join("") : `<div class="empty-s">کسی با «${esc(t)}» پیدا نشد.</div>`;
+      cur = hits.length ? 0 : -1; mark(); box.scrollTop = 0;
+    };
+    box.onclick = e => {
+      const b = e.target.closest("[data-pid],[data-fl]"); if (!b) return;
+      if (b.dataset.pid) { recentAdd(b.dataset.pid); d.done(b.dataset.pid); return; }
+      open = open === b.dataset.fl ? null : b.dataset.fl; draw();
+      if (open) box.querySelector(`.flr.on`)?.scrollIntoView({block: "nearest"});
+    };
+    q.oninput = draw;
+    q.onkeydown = e => {
+      const items = [...box.querySelectorAll("[data-pid]")];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!items.length) return; cur = (cur + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; mark(); items[cur].scrollIntoView({block: "nearest"}); }
+      else if (e.key === "Enter") { e.preventDefault(); const b = items[cur >= 0 ? cur : 0]; if (b) { recentAdd(b.dataset.pid); d.done(b.dataset.pid); } }
+    };
+    draw(); setTimeout(() => q.focus(), 30);
+  });
+}
 async function sendTo() {
-  const ps = S.people.filter(p => !S.me || p.id !== S.me.id).sort((a, b) => isUnit(b) - isUnit(a));
-  const who = await sheet(`<div class="ic">${icon("send")}</div><h3>ارسال برای شخص یا واحد</h3><p>فایل‌ها مستقیم به پوشه‌ی آن شخص یا واحد می‌روند و فقط خودشان آن را می‌بینند. اگر عضو آن نباشید، بعد از ارسال به فایل‌ها دسترسی ندارید.</p>
-    <div class="plist">${ps.map(p => `<button class="pi" data-r="${p.id}">${avatar(p)}<div class="t"><b>${esc(p.name)}</b>${isUnit(p) ? "<small>پوشه‌ی مشترک واحد</small>" : ""}</div>${icon("chev")}</button>`).join("")}</div>
-    <div class="acts"><button class="btn" data-r="">انصراف</button></div>`);
-  if (!who) return;
-  const p = ps.find(x => x.id === who);
+  const p = await pickRecipient();
+  if (!p) return;
   const what = await sheet(`<div class="ic">${avatar(p).replace('class="av"', 'class="av" style="width:44px;height:44px;border-radius:12px;font-size:18px;background:' + hue(p.id) + '"')}</div><h3>ارسال برای «${esc(p.name)}»</h3><p>چه چیزی می‌خواهید بفرستید؟ (می‌توانید فایل یا پوشه را روی این صفحه هم بکشید.)</p>
     <div class="two"><button class="pi" data-r="f">${icon("upload")}<b>فایل‌ها</b><small>یک یا چند فایل</small></button><button class="pi" data-r="d">${icon("folder-up")}<b>یک پوشه</b><small>با همه‌ی زیرپوشه‌ها</small></button></div>
     <div class="acts"><button class="btn" data-r="">انصراف</button></div>`);
@@ -1153,7 +1299,7 @@ async function adminDlg(tab) {
   const others = data.recent.filter(r => !r.name);
   const persons = data.users.filter(u => !isUnit(u)), units = data.users.filter(isUnit);
   const ipName = ip => { const u = persons.find(x => x.ips.includes(ip)); return u ? u.name : ((data.names && data.names[ip]) || ip); };
-  const row = u => `<div class="pi" style="cursor:default">${avatar(u)}<div class="t"><b>${esc(u.name)}</b><small>${isUnit(u) ? faNum(u.ips.length) + " عضو: " + u.ips.map(ip => esc(ipName(ip))).join("، ") : u.ips.map(ip => esc(ip) + (data.names && data.names[ip] ? " (" + esc(data.names[ip]) + ")" : "")).join("، ")}</small></div><div class="x"><button class="btn ghost sm icon" data-ed="${u.id}" title="ویرایش">${icon("edit")}</button><button class="btn ghost sm icon" data-del="${u.id}" title="حذف">${icon("trash")}</button></div></div>`;
+  const row = u => `<div class="pi" style="cursor:default">${avatar(u)}<div class="t"><b>${esc(u.name)}${u.floor ? ` <span class="ftag">${esc(u.floor)}</span>` : ""}</b><small>${isUnit(u) ? faNum(u.ips.length) + " عضو: " + u.ips.map(ip => esc(ipName(ip))).join("، ") : u.ips.map(ip => esc(ip) + (data.names && data.names[ip] ? " (" + esc(data.names[ip]) + ")" : "")).join("، ")}</small></div><div class="x"><button class="btn ghost sm icon" data-ed="${u.id}" title="ویرایش">${icon("edit")}</button><button class="btn ghost sm icon" data-del="${u.id}" title="حذف">${icon("trash")}</button></div></div>`;
   const sendUrl = location.origin + location.pathname.replace(/\/[^/]*$/, "/") + "s";
   const dayOpts = [0, 7, 14, 30, 60, 90, 180, 365]; if (!dayOpts.includes(data.trashDays)) dayOpts.push(data.trashDays);
   const html = `<div class="ic">${icon("settings")}</div><h3>تنظیمات</h3><p>تنظیمات سرور؛ هر بخش در یک تب.</p>
@@ -1161,7 +1307,8 @@ async function adminDlg(tab) {
     <section data-pane="units">
       <p class="hint"><b>سیستم:</b> یک IP یک نام و یک پوشه‌ی اختصاصی می‌گیرد. <b>واحد:</b> یک پوشه‌ی مشترک برای چند IP (پرسنل یک واحد). هر کدام را فقط اعضا و مدیر می‌بینند؛ بقیه فقط می‌توانند به آن فایل بفرستند.</p>
       <div class="kseg" id="uKind"><button data-k="" class="on">${icon("lock")}سیستم (پوشه‌ی شخصی)</button><button data-k="unit">${icon("users")}واحد (پوشه‌ی مشترک)</button></div>
-      <div class="frm two"><input class="input" id="uName" placeholder="نام (مثلا: حسابداری)" autocomplete="off"><button class="btn primary" id="uAdd">${icon("plus")}افزودن</button></div>
+      <div class="frm"><input class="input" id="uName" placeholder="نام (مثلا: حسابداری)" autocomplete="off"><input class="input" id="uFloor" list="floorList" placeholder="طبقه (مثلا: طبقه ۳ یا همکف)" autocomplete="off" maxlength="30"><button class="btn primary" id="uAdd">${icon("plus")}افزودن</button></div>
+      <datalist id="floorList">${[...new Set(data.users.map(u => (u.floor || "").trim()).filter(Boolean))].sort(floorCmp).map(f => `<option value="${esc(f)}">`).join("")}</datalist>
       <div class="ipbox" id="ipBox"><span id="chips" style="display:contents"></span><span class="pre" id="ipPre"></span><input id="uIp" list="ipList" autocomplete="off" inputmode="decimal"></div>
       <datalist id="ipList">${data.recent.map(r => `<option value="${esc(r.ip)}">${esc(r.claimed || r.name || "")}</option>`).join("")}</datalist>
       <p class="hint" id="uHint"></p>
@@ -1185,6 +1332,11 @@ async function adminDlg(tab) {
       <div class="field"><label for="pfx">رنج IP شبکه (سه بخش اول)</label><input class="input num" id="pfx" dir="ltr" placeholder="192.168.77." value="${esc(data.prefix || "")}" autocomplete="off"></div>
       <p class="hint">با این رنج، هنگام افزودن IP کافی است فقط عدد آخر را بزنید (مثلا 45 یعنی ${esc((data.prefix || "192.168.77.") + "45")}). خالی = رنج خود سرور.</p>
       <div class="pacts"><button class="btn primary" id="pfxSave">${icon("check")}ذخیره</button></div>
+      <div class="sec-t" style="margin-top:18px">رنج‌های مجاز (فقط این IPها به سرور وصل می‌شوند)</div>
+      <p class="hint">هر سطر یک رنج: <span dir="ltr" class="num">192.168.1.0/24</span> یا <span dir="ltr" class="num">192.168.1.10-192.168.1.90</span> یا <span dir="ltr" class="num">192.168.1.10-90</span> یا <span dir="ltr" class="num">192.168.1.</span> (کل رنج) یا یک IP. سیستمی که بیرون از این رنج‌ها باشد هیچ صفحه‌ای (حتی صفحه‌ی ورود و ارسال) را باز نمی‌کند. <b>خالی = همه‌ی شبکه مجاز است.</b> خود سرور همیشه مجاز است.</p>
+      <textarea class="input num" id="allowTx" dir="ltr" rows="4" placeholder="192.168.1.0/24" spellcheck="false" style="height:auto;padding:10px 14px;line-height:1.7;resize:vertical">${esc((data.allow || []).join("\n"))}</textarea>
+      <p class="hint" id="allowHint">IP همین سیستم: <span dir="ltr" class="num">${esc(data.myIP || "")}</span>${data.server ? " (سرور)" : " — باید داخل رنج بماند"}</p>
+      <div class="pacts"><button class="btn" id="allowMine">${icon("plus")}افزودن رنج همین شبکه</button><button class="btn primary" id="allowSave">${icon("check")}ذخیره‌ی رنج‌ها</button></div>
     </section>
     <section data-pane="admins">
       <p class="hint">سیستم‌های این فهرست همه‌ی کارهای مدیر را دارند: دیدن همه‌ی پوشه‌ها، تنظیمات و سطل زباله. ${data.server ? "" : "<b>فقط روی خود سرور می‌شود این فهرست را تغییر داد.</b>"}</p>
@@ -1264,13 +1416,14 @@ async function adminDlg(tab) {
     const ips = chips.slice();
     if (!name) return $("#uName").focus();
     if (!ips.length) return $("#uIp").focus();
-    try { await api("/api/users", {op: "save", id: editing, kind, name, ips}); toast(editing ? "ذخیره شد" : "«" + name + "» اضافه شد"); reopen(); }
+    try { await api("/api/users", {op: "save", id: editing, kind, name, ips, floor: $("#uFloor").value.trim()}); toast(editing ? "ذخیره شد" : "«" + name + "» اضافه شد"); reopen(); }
     catch (e) { if (e.message !== "login") toast(e.message, "err"); }
   };
   $("#uAdd").onclick = save;
-  $("#uName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uIp").focus(); } };
+  $("#uName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uFloor").focus(); } };
+  $("#uFloor").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uIp").focus(); } };
   d.querySelectorAll("[data-use]").forEach(b => b.onclick = () => { addIps(b.dataset.use); if (!kind && !$("#uName").value && b.dataset.nm) $("#uName").value = b.dataset.nm; (kind || $("#uName").value ? $("#uIp") : $("#uName")).focus(); });
-  d.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => { const u = data.users.find(x => x.id === b.dataset.ed); editing = u.id; setKind(u.kind || "", true); $("#uName").value = u.name; chips = u.ips.slice(); $("#uIp").value = ""; drawChips(); $("#uAdd").innerHTML = icon("check") + "ذخیره"; $("#uName").focus(); });
+  d.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => { const u = data.users.find(x => x.id === b.dataset.ed); editing = u.id; setKind(u.kind || "", true); $("#uName").value = u.name; $("#uFloor").value = u.floor || ""; chips = u.ips.slice(); $("#uIp").value = ""; drawChips(); $("#uAdd").innerHTML = icon("check") + "ذخیره"; $("#uName").focus(); });
   d.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const u = data.users.find(x => x.id === b.dataset.del);
     d.done(null);
@@ -1295,6 +1448,13 @@ async function adminDlg(tab) {
     catch (e) { if (e.message !== "login") toast(e.message === "invalid range" ? "رنج نادرست است؛ مثلا 192.168.77." : e.message, "err"); }
   };
   $("#pfxSave").onclick = savePfx;
+  // allowed IP ranges
+  $("#allowMine").onclick = () => { const p = prefix || (data.myIP || "").replace(/\d+$/, ""); if (!p) return; const r = p.replace(/\.$/, "") + ".0/24", t = $("#allowTx"); if (!t.value.split(/\s+/).includes(r)) t.value = (t.value.trim() ? t.value.trim() + "\n" : "") + r; t.focus(); };
+  $("#allowSave").onclick = async () => {
+    const list = fixDigits($("#allowTx").value).split(/[\n,،;]+/).map(s => s.trim()).filter(Boolean);
+    try { const j = await api("/api/users", {op: "allow", ips: list}); $("#allowTx").value = (j.allow || []).join("\n"); toast(j.allow && j.allow.length ? "رنج‌های مجاز ذخیره شد؛ بقیه‌ی سیستم‌ها دیگر وصل نمی‌شوند" : "محدودیت IP برداشته شد؛ همه‌ی شبکه مجاز است"); }
+    catch (e) { if (e.message !== "login") toast(e.message === "would lock you out" ? "IP همین سیستم بیرون از این رنج‌هاست؛ اول رنج خودتان را اضافه کنید" : /^invalid range: /.test(e.message) ? "رنج نادرست: " + e.message.slice(15) : e.message, "err"); }
+  };
   $("#pfx").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); savePfx(); } };
   // admins
   const setAdmins = async ips => { try { await api("/api/users", {op: "admins", ips}); toast("دسترسی مدیر ذخیره شد"); reopen(); } catch (e) { if (e.message !== "login") toast(e.message === "server only" ? "فقط روی خود سرور قابل تغییر است" : e.message, "err"); } };

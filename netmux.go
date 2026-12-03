@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"log"
 	"math/big"
 	"net"
 	"os"
@@ -55,7 +56,17 @@ func (d *dualListener) loop() {
 			close(d.ch)
 			return
 		}
+		if !connAllowed(c) { // outside the allowed IP ranges: hang up at once
+			c.Close()
+			continue
+		}
 		go func() {
+			defer func() {
+				if e := recover(); e != nil { // one bad connection never stops the server
+					c.Close()
+					log.Printf("!! connection from %s: internal error: %v", c.RemoteAddr(), e)
+				}
+			}()
 			ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 			if ch := takePending(d.port, ip); ch != nil { // FTP data connection
 				ch <- c

@@ -129,6 +129,10 @@ func startFTP(ports []int) []int {
 					}
 					return
 				}
+				if !connAllowed(c) { // outside the allowed IP ranges
+					c.Close()
+					continue
+				}
 				go serveFTPConn(c)
 			}
 		}()

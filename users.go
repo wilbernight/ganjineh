@@ -42,6 +42,14 @@ type user struct {
 	IPs  []string `json:"ips"`
 	Kind string   `json:"kind,omitempty"` // "" = one computer, "unit" = a department's shared folder
 	Send string   `json:"send,omitempty"` // unit only: code of its own send page /s/<code> ("" = none)
+	// building floor, e.g. "طبقه ۳" or "همکف" (groups people in "send to")
+	Floor string `json:"floor,omitempty"`
+}
+
+// cleanFloor normalizes a floor name: single spaces, at most 30 letters.
+func cleanFloor(s string) (string, bool) {
+	s = strings.Join(strings.Fields(s), " ")
+	return s, len([]rune(s)) <= 30
 }
 
 func (u *user) has(ip string) bool {
@@ -128,15 +136,21 @@ func loadSettings() {
 		return
 	}
 	var st struct {
-		Unit   string `json:"unit"`
-		Inbox  string `json:"inbox"`
+		Unit   string            `json:"unit"`
+		Inbox  string            `json:"inbox"`
 		Prefix string            `json:"prefix"`
 		Names  map[string]string `json:"names"`
 		Days   *int              `json:"trashDays"`
 		Admins []string          `json:"admins"`
+		Allow  []string          `json:"allow"`
 	}
 	if json.Unmarshal(pt, &st) == nil {
 		unitTitle, inboxUnit, netPrefix = st.Unit, st.Inbox, st.Prefix
+		if rs, txt, err := parseRanges(st.Allow); err == nil {
+			setAllowed(rs, txt)
+		} else {
+			log.Printf("!! settings: allowed IP ranges ignored: %v", err)
+		}
 		if st.Days != nil {
 			trashDays = *st.Days
 		}
@@ -153,7 +167,7 @@ func saveSettings() error {
 	adminMu.RLock()
 	ad := append([]string{}, adminIPs...)
 	adminMu.RUnlock()
-	pt, _ := json.Marshal(map[string]any{"unit": unitTitle, "inbox": inboxUnit, "prefix": netPrefix, "names": ipNames, "trashDays": trashDays, "admins": ad})
+	pt, _ := json.Marshal(map[string]any{"unit": unitTitle, "inbox": inboxUnit, "prefix": netPrefix, "names": ipNames, "trashDays": trashDays, "admins": ad, "allow": allowedList()})
 	b, _ := json.Marshal(usersFile{V: 1, Data: base64.StdEncoding.EncodeToString(seal(usersKey, pt, []byte("settings")))})
 	tmp := settingsPath() + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
@@ -362,6 +376,7 @@ type person struct {
 	Kind   string `json:"kind,omitempty"`
 	Member bool   `json:"member,omitempty"` // this client may open it
 	Send   string `json:"send,omitempty"`   // unit's own send page code (members and admins only)
+	Floor  string `json:"floor,omitempty"`  // building floor (for "send to": floors, then people)
 }
 
 // infoUsers adds the user part of /api/info.
@@ -378,7 +393,7 @@ func infoUsers(r *http.Request, m map[string]any) {
 	ps := []person{}
 	for i := range users {
 		u := &users[i]
-		p := person{ID: u.ID, Name: u.Name, Kind: u.Kind, Member: canOpenSpace(r, u)}
+		p := person{ID: u.ID, Name: u.Name, Kind: u.Kind, Member: canOpenSpace(r, u), Floor: u.Floor}
 		if p.Member {
 			p.Send = u.Send
 		}
@@ -427,15 +442,16 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 		ad := append([]string{}, adminIPs...)
 		adminMu.RUnlock()
 		writeJSON(w, map[string]any{"users": us, "recent": rs, "unit": unitTitle, "inbox": inboxUnit, "prefix": ipPrefix(), "names": ipNames,
-			"admins": ad, "server": isServer(r), "trashDays": trashDays})
+			"admins": ad, "server": isServer(r), "trashDays": trashDays, "allow": allowedList(), "myIP": normIP(clientIP(r))})
 		return
 	}
 	var q struct {
-		Op   string   `json:"op"`
-		Kind string   `json:"kind"`
-		ID   string   `json:"id"`
-		Name string   `json:"name"`
-		IPs  []string `json:"ips"`
+		Op    string   `json:"op"`
+		Kind  string   `json:"kind"`
+		ID    string   `json:"id"`
+		Name  string   `json:"name"`
+		IPs   []string `json:"ips"`
+		Floor string   `json:"floor"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&q) != nil {
 		fail(w, 400, "bad request")
@@ -486,6 +502,35 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		u.Send = code
+	case "allow": // allowed IP ranges; outside them nobody can connect (the server itself always can)
+		rs, txt, err := parseRanges(q.IPs)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		if me := net.ParseIP(clientIP(r)); len(rs) > 0 && !isServer(r) && (me == nil || !inRanges(me, rs)) {
+			fail(w, 400, "would lock you out") // an admin on another PC must stay inside the range
+			return
+		}
+		setAllowed(rs, txt)
+		if err := saveSettings(); err != nil {
+			fail(w, 500, "cannot save")
+			return
+		}
+		log.Printf("allowed IP ranges now: %v (empty = everyone; the server itself always)", txt)
+		writeJSON(w, map[string]any{"ok": true, "allow": txt})
+		return
+	case "floor": // set the floor of several systems/units at once
+		f, ok := cleanFloor(q.Floor)
+		if !ok {
+			fail(w, 400, "invalid floor")
+			return
+		}
+		for _, id := range q.IPs { // ids, not IPs, for this op
+			if u := userByID(id); u != nil {
+				u.Floor = f
+			}
+		}
 	case "prefix":
 		p := strings.TrimSuffix(strings.TrimSpace(q.Name), ".")
 		if p != "" {
@@ -552,10 +597,15 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 		if q.Kind == "unit" {
 			kind = "unit"
 		}
+		floor, ok := cleanFloor(q.Floor)
+		if !ok {
+			fail(w, 400, "invalid floor")
+			return
+		}
 		if u := userByID(q.ID); u != nil {
-			u.Name, u.IPs = name, ips
+			u.Name, u.IPs, u.Floor = name, ips, floor
 		} else {
-			users = append(users, user{ID: strings.ToLower(idEnc.EncodeToString(randBytes(5))), Name: name, IPs: ips, Kind: kind})
+			users = append(users, user{ID: strings.ToLower(idEnc.EncodeToString(randBytes(5))), Name: name, IPs: ips, Kind: kind, Floor: floor})
 		}
 	case "del":
 		u := userByID(q.ID)

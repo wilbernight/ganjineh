@@ -208,7 +208,7 @@ func startHTTPSys(h http.Handler) (base string, short bool, err error) {
 	}
 	s := &sysServer{h: q, k: k}
 	for i := 0; i < 4; i++ {
-		go s.receive()
+		go keepRunning("port 80 receiver", s.receive) // a bad request never stops port 80
 	}
 	return base, rootOK, nil
 }

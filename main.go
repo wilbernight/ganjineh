@@ -33,7 +33,7 @@ var faviconSVG []byte
 //go:embed assets
 var assetsFS embed.FS
 
-const version = "5.0"
+const version = "5.1"
 
 var (
 	root     string
@@ -48,6 +48,11 @@ type entry struct {
 }
 
 func main() {
+	defer recoverMain()
+	prepConsole()
+	if runGuarded() { // Windows: this process only keeps the window open if the server crashes
+		return
+	}
 	exe, _ := os.Executable()
 	dir := flag.String("dir", "", "folder to share (default: \"shared\" in the data folder)")
 	dataFlag := flag.String("data", "", "folder that holds vault.json (default: found automatically)")
@@ -62,6 +67,7 @@ func main() {
 	autoStart := flag.String("autostart", "", "on = start with Windows for this user (no admin; password saved for this Windows user only), off = stop")
 	minimized := flag.Bool("minimized", false, "start with the window minimized (used by start with Windows)")
 	appsyncPair := flag.Bool("appsync-pair", false, "make a new pairing code for the Inspection Assistant's office sync folder (older codes stop working)")
+	direct := flag.Bool("direct", false, "Windows: if port 80 via Windows' web server is not available, open direct ports (8080, 443, ...) for other PCs; Windows Firewall may then ask for admin rights")
 	flag.Parse()
 	if *minimized {
 		minimizeConsole()
@@ -73,9 +79,7 @@ func main() {
 		fmt.Printf("\n !! Ganjineh (LAN File Server) %s is already running on port %d.\n", v, p)
 		fmt.Println("    Close that window first (or end LanFileServer.exe in Task Manager),")
 		fmt.Println("    otherwise browsers keep showing the old one.")
-		fmt.Println("\nPress Enter to exit...")
-		fmt.Scanln()
-		os.Exit(1)
+		pauseExit(1)
 	}
 
 	base := findDataDir(filepath.Dir(exe), *dataFlag)
@@ -86,9 +90,7 @@ func main() {
 	created, err := unlockVault(base, *reset, *changePW, *setTOTP)
 	if err != nil {
 		fmt.Println("\n !!", err)
-		fmt.Println("\nPress Enter to exit...")
-		fmt.Scanln()
-		os.Exit(1)
+		pauseExit(1)
 	}
 
 	switch strings.ToLower(*autoStart) {
@@ -119,14 +121,14 @@ func main() {
 		fmt.Println(" !!", err)
 	}
 	loadTrash()
-	go trashJanitor()
+	go keepRunning("recycle bin cleanup", trashJanitor)
 	pairCode, pairErr := setupAppsync(*appsyncPair)
 	root, err = filepath.Abs(*dir)
 	if err != nil {
-		log.Fatal(err)
+		fatalf("%v", err)
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		log.Fatal("cannot create shared folder (choose another with -dir): ", err)
+		fatalf("cannot create shared folder (choose another with -dir): %v", err)
 	}
 	// The check for plain (not yet encrypted) files runs in the background so
 	// the server comes up at once even when the shared folder is large.
@@ -144,7 +146,8 @@ func main() {
 				}
 			}
 		}()
-		n, bad := encryptPlain(root)
+		var n, bad int
+		runRecovered("encrypting existing files", func() { n, bad = encryptPlain(root) })
 		close(stop)
 		if n > 0 || bad > 0 {
 			fmt.Printf(" Encrypted %d existing item(s)", n)
@@ -223,9 +226,9 @@ func main() {
 	mux.HandleFunc("/api/trash", handleTrash)
 	mux.HandleFunc("/api/appsync-pair", handleAppsyncPair)     // admins: make the pairing code from the web page (password checked)
 	mux.HandleFunc("/api/appsync-status", handleAppsyncStatus) // admins: published version + synced machines, per program
-	mux.HandleFunc(appsyncPrefix, handleAppsync)           // the Inspection Assistant's own sync API (HMAC, not the browser login)
+	mux.HandleFunc(appsyncPrefix, handleAppsync)               // the Inspection Assistant's own sync API (HMAC, not the browser login)
 
-	handler := logMW(secureMW(authMW(mux)))
+	handler := rangeMW(logMW(secureMW(authMW(mux)))) // outside the allowed IP ranges: nothing is served
 	// Port 80 through Windows' own web server (http.sys): on PCs whose firewall
 	// drops everything else, this is the path that still gets through.
 	sysBase, sysShort, sysErr := startHTTPSys(handler)
@@ -250,13 +253,28 @@ func main() {
 		open = append(open, p)
 		return true
 	}
+	// On Windows, opening a direct port for other PCs makes Windows Firewall
+	// pop up and ask for admin rights. Port 80 via http.sys never does, so
+	// direct ports are only opened when asked for (-port or -direct). Without
+	// http.sys and without -direct the server is reachable on this PC only.
+	localOnly := false
 	if *port != 0 {
 		if !try(*port) {
 			fmt.Printf("\n !! Cannot use port %d: another program is using it (IIS, Skype, VMware, ...).\n", *port)
 			fmt.Println("    Close it, or run with another port:  LanFileServer.exe -port 9000")
-			fmt.Println("\nPress Enter to exit...")
-			fmt.Scanln()
-			os.Exit(1)
+			pauseExit(1)
+		}
+	} else if !sysOK && runtime.GOOS == "windows" && !*direct {
+		localOnly = true
+		for _, p := range []int{8080, 8000, 8888, 0} {
+			if l4, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p)); err == nil {
+				lns = append(lns, newDualListener(l4, tlsCfg))
+				open = append(open, l4.Addr().(*net.TCPAddr).Port)
+				break
+			}
+		}
+		if len(open) == 0 {
+			fatalf("no free port on this computer")
 		}
 	} else {
 		// All at once, so whichever one the network lets through works.
@@ -272,7 +290,7 @@ func main() {
 		if len(open) == 0 && !sysOK { // everything busy: any free port
 			l4, err := net.Listen("tcp4", "0.0.0.0:0")
 			if err != nil {
-				log.Fatal(err)
+				fatalf("%v", err)
 			}
 			lns = append(lns, newDualListener(l4, tlsCfg))
 			open = append(open, l4.Addr().(*net.TCPAddr).Port)
@@ -297,6 +315,13 @@ func main() {
 	ips := lanIPs()
 	if len(ips) == 0 {
 		fmt.Println("   !! No network connection found (only this computer can connect).")
+	}
+	if localOnly {
+		fmt.Println("   !! Port 80 via Windows' web server is not available on this PC:", sysErr)
+		fmt.Println("      So the server is open on THIS computer only (no admin / firewall prompt).")
+		fmt.Println("      To let other PCs in through direct ports, start:  LanFileServer.exe -direct")
+		fmt.Println("      (Windows Firewall will then ask an admin once.)")
+		ips = nil
 	}
 	if sysOK {
 		fmt.Println("   -- port 80 via Windows web server (works when other ports are blocked):")
@@ -380,7 +405,12 @@ func main() {
 		fmt.Println(" Mode: read-only")
 	}
 	appsyncBanner(pairCode, pairErr)
-	ensureFirewall(open)
+	if al := allowedList(); len(al) > 0 {
+		fmt.Println(" Allowed IP ranges (others cannot connect):", strings.Join(al, ", "))
+	}
+	if len(open) > 0 && !localOnly {
+		ensureFirewall(open)
+	}
 	fmt.Println(" Close this window to stop the server.")
 	fmt.Println("==============================================")
 
@@ -393,7 +423,9 @@ func main() {
 	for _, l := range lns[1:] {
 		go srv.Serve(l)
 	}
-	log.Fatal(srv.Serve(lns[0]))
+	if err := srv.Serve(lns[0]); err != nil {
+		fatalf("server stopped: %v", err)
+	}
 }
 
 func lanIPs() []string {

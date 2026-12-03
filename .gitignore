@@ -11,3 +11,6 @@ test/.answers
 test/appsync-code.txt
 test/server.log
 test/lfs-test
+
+# Serena (local tool data)
+.serena/

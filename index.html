@@ -339,6 +339,7 @@ h2.sec:not(:first-child){margin-top:30px}
 .bacts .btn{flex:none;height:38px;font-size:14px}
 .ftag{display:inline-block;margin-inline-start:6px;padding:0 7px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:600;vertical-align:middle}
 /* send to: search + floors */
+.shu{display:flex;flex-wrap:wrap;gap:8px 16px;margin:4px 0 8px}.shc{display:flex;align-items:center;gap:6px;cursor:pointer}
 .psearch{position:relative;display:flex;align-items:center;margin:0 0 12px}
 .psearch>svg.i{position:absolute;inset-inline-start:14px;width:18px;height:18px;color:var(--text-3);pointer-events:none}
 .psearch input{height:48px;width:100%;padding:0 44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);font:inherit;font-size:15.5px;color:var(--text);outline:0;transition:.15s}
@@ -534,7 +535,7 @@ h2.sec:not(:first-child){margin-top:30px}
 
 <div class="shell">
   <aside class="side" id="side">
-    <div class="brand" id="brand" title="فضای مشترک"><img src="/favicon.svg" alt=""><b>گنجینه</b></div>
+    <div class="brand" id="brand" title="فضای مشترک همه‌ی واحدها"><img src="/favicon.svg" alt=""><b>گنجینه</b></div>
     <button class="new-btn w" id="newBtn"><span class="plus"><svg viewBox="0 0 24 24"><path d="M12 4v16" stroke="#1a73e8"/><path d="M4 12h16" stroke="#34a853"/></svg></span><span>جدید</span></button>
     <nav class="nav" id="spaces"></nav>
     <nav class="nav nav2"><button id="binBtn" hidden><svg class="i"><use href="#i-trash"/></svg><span class="l">سطل زباله</span></button><button class="mob" id="admBtn2" hidden><svg class="i"><use href="#i-settings"/></svg><span class="l">تنظیمات</span></button><button class="mob" id="outBtn2"><svg class="i"><use href="#i-logout"/></svg><span class="l">خروج</span></button></nav>
@@ -797,8 +798,8 @@ function emptyHtml() {
 function renderCrumbs() {
   const sp = spaceOf(S.cur), rootP = spaceRoot(S.cur);
   const parts = S.cur.slice(rootP.length).split("/").filter(Boolean);
-  const rootName = sp ? (S.me && S.me.id === sp.id ? "پوشه‌ی من" : sp.name) : "فضای مشترک";
-  let h = (sp ? `<button data-p="/">فضای مشترک</button>` + icon("chev") : "") + `<button data-p="${esc(rootP)}">${sp ? icon("lock").replace('class="i"', 'class="i" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:4px"') : ""}${esc(rootName)}</button>`, acc = rootP === "/" ? "" : rootP;
+  const rootName = sp ? (S.me && S.me.id === sp.id ? "پوشه‌ی من" : sp.name) : "فضای مشترک همه‌ی واحدها";
+  let h = (sp && S.shared ? `<button data-p="/">فضای مشترک همه‌ی واحدها</button>` + icon("chev") : "") + `<button data-p="${esc(rootP)}">${sp ? icon("lock").replace('class="i"', 'class="i" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:4px"') : ""}${esc(rootName)}</button>`, acc = rootP === "/" ? "" : rootP;
   for (const x of parts) { acc += "/" + x; h += icon("chev") + `<button data-p="${esc(acc)}">${esc(x)}</button>`; }
   $("#crumbs").innerHTML = h;
   $("#ptitle").textContent = parts.at(-1) || rootName;
@@ -1163,7 +1164,7 @@ function renderSpaces() {
   const item = (p, ic, label, tag) => `<button class="${root === p ? "on" : ""}" data-s="${esc(p)}">${ic}<span class="l">${esc(label)}</span>${tag ? `<span class="tg">${tag}</span>` : ""}</button>`;
   const units = S.people.filter(p => isUnit(p) && (p.member || p.locked)), others = S.people.filter(p => !isUnit(p) && (!S.me || p.id !== S.me.id));
   const lt = p => p && p.level ? `<span title="${LEVELS[p.level].t}">${icon(p.member ? LEVELS[p.level].ic : "lock").replace('class="i"', 'class="i" style="width:14px;height:14px"')}</span>` : "";
-  let h = item("/", icon("globe"), "فضای مشترک");
+  let h = S.shared ? item("/", icon("globe"), "فضای مشترک همه‌ی واحدها") : "";
   if (S.me) h += item("/:" + S.me.id, icon("lock"), "پوشه‌ی من", lt(S.people.find(p => p.id === S.me.id)));
   if (S.inbox) h += item("/:inbox", icon("send"), inboxName());
   if (units.length) h += `<h6>واحدها</h6>` + units.map(p => item("/:" + p.id, icon("users"), p.name, lt(p))).join("");
@@ -1183,7 +1184,9 @@ function renderStore() {
   r.innerHTML = `<div class="st-h">${icon("server")}<b>فضای سرور</b></div><div class="st-bar ${low ? "low" : ""}"><i style="width:${(pc * 100).toFixed(1)}%"></i></div><small class="num">${fmt(used)} از ${fmt(S.disk.total)} استفاده شده</small>${low ? `<small class="st-low">فقط ${fmt(S.disk.free)} جا مانده است</small>` : ""}`;
 }
 const renderRail = renderStore;
+function homePath() { if (S.shared) return "/"; const u = S.people.find(p => isUnit(p) && p.member); return u ? "/:" + u.id : S.me ? "/:" + S.me.id : S.inbox ? "/:inbox" : "/"; }
 async function goSpace(p) {
+  if (p === "/") p = homePath();
   const id = p.startsWith("/:") ? p.slice(2).split("/")[0] : "", ps = id && id !== "inbox" ? S.people.find(x => x.id === id) : null;
   if (ps && !ps.member) {
     if (!ps.locked) return toast(`پوشه‌ی «${ps.name}» ${LEVELS[ps.level || 0].t} است؛ فقط صاحب پوشه${ps.level === 1 ? " و خود سرور" : ""} داخل آن را می‌بیند. می‌توانید برایش فایل بفرستید.`, "err");
@@ -1196,8 +1199,8 @@ function renderBanner() {
   const mine = S.me && S.me.id === sp.id;
   const sendUrl = location.origin + location.pathname.replace(/\/[^/]*$/, "/") + "s";
   const u = sp.kind === "inbox" ? `<b>${esc(inboxName())}</b><small>فایل‌هایی که از صفحه‌ی ارسال می‌رسند، به ترتیب «شعبه › تاریخ › کد پرسنلی» پوشه‌بندی می‌شوند. آدرس ارسال: <span dir="ltr" class="num">${esc(sendUrl)}</span></small>` : isUnit(sp) ? `<b>پوشه‌ی مشترک «${esc(sp.name)}»</b><small>${sp.level ? "" : "فقط سیستم‌های عضو این واحد (و مدیر سرور) این پوشه را می‌بینند. "}دیگران فقط می‌توانند به آن فایل بفرستند.${sp.send ? ` آدرس ارسال شعب برای این واحد: <span dir="ltr" class="num">${esc(sendBase() + sp.send)}</span>` : ""}</small>` : "";
-  b.innerHTML = `<div class="banner lock"><div class="bi">${icon(sp.kind === "inbox" ? "send" : u ? "users" : "lock")}</div><div>${u || `<b>${mine ? "پوشه‌ی اختصاصی شما" : "پوشه‌ی اختصاصی «" + esc(sp.name) + "»"}</b><small>${sp.level ? "دیگران فقط می‌توانند به این پوشه فایل بفرستند." : mine ? "فقط این سیستم (و مدیر سرور) این پوشه را می‌بیند. دیگران فقط می‌توانند برایتان فایل بفرستند." : "فقط سیستم «" + esc(sp.name) + "» و مدیر سرور این پوشه را می‌بینند."}</small>`}${sp.level ? `<small class="lvline">${lvlTag(sp)} ${LEVELS[sp.level].d}</small>` : ""}</div><div class="bacts">${sp.owner ? `<button class="btn sm" id="lvBtn">${icon("shield")}سطح محرمانگی: ${LEVELS[sp.level || 0].t}</button>` : ""}${sp.owner && sp.level === 2 ? `<button class="btn sm" id="lockBtn">${icon("lock")}قفل کردن</button>` : ""}<button class="btn back" id="backShared">${icon("chev-r")}بازگشت به فضای مشترک</button></div></div>`;
-  $("#backShared").onclick = () => goSpace("/");
+  b.innerHTML = `<div class="banner lock"><div class="bi">${icon(sp.kind === "inbox" ? "send" : u ? "users" : "lock")}</div><div>${u || `<b>${mine ? "پوشه‌ی اختصاصی شما" : "پوشه‌ی اختصاصی «" + esc(sp.name) + "»"}</b><small>${sp.level ? "دیگران فقط می‌توانند به این پوشه فایل بفرستند." : mine ? "فقط این سیستم (و مدیر سرور) این پوشه را می‌بیند. دیگران فقط می‌توانند برایتان فایل بفرستند." : "فقط سیستم «" + esc(sp.name) + "» و مدیر سرور این پوشه را می‌بینند."}</small>`}${sp.level ? `<small class="lvline">${lvlTag(sp)} ${LEVELS[sp.level].d}</small>` : ""}</div><div class="bacts">${sp.owner ? `<button class="btn sm" id="lvBtn">${icon("shield")}سطح محرمانگی: ${LEVELS[sp.level || 0].t}</button>` : ""}${sp.owner && sp.level === 2 ? `<button class="btn sm" id="lockBtn">${icon("lock")}قفل کردن</button>` : ""}${S.shared ? `<button class="btn back" id="backShared">${icon("chev-r")}بازگشت به فضای مشترک همه‌ی واحدها</button>` : ""}</div></div>`;
+  if ($("#backShared")) $("#backShared").onclick = () => goSpace("/");
   if ($("#lvBtn")) $("#lvBtn").onclick = () => levelDlg(sp);
   if ($("#lockBtn")) $("#lockBtn").onclick = async () => { try { await api("/api/secret", {op: "lock", id: sp.id}); await refreshInfo(); toast("پوشه قفل شد"); goSpace("/"); } catch (e) { if (e.message !== "login") toast(e.message, "err"); } };
 }
@@ -1398,6 +1401,11 @@ async function adminDlg(tab) {
       <div class="field"><label for="uLevel">سطح محرمانگی پوشه</label><select class="input" id="uLevel"><option value="0">عادی — صاحب پوشه و همه‌ی مدیران</option><option value="1">محرمانه — صاحب پوشه و فقط خود رایانه‌ی سرور</option><option value="2" disabled>سری — فقط صاحب پوشه با رمز (فقط خودش می‌تواند بگذارد)</option></select></div>
       <div class="sec-t">واحدها</div>
       <div class="plist" style="max-height:200px">${units.length ? units.map(row).join("") : `<div class="empty-s">هنوز واحدی ساخته نشده است.</div>`}</div>
+      <div class="sec-t">دسترسی «فضای مشترک همه‌ی واحدها»</div>
+      <p class="hint">پوشه‌ی مشترک هر واحد فقط برای اعضای همان واحد است. «فضای مشترک همه‌ی واحدها» دسترسی جدا دارد؛ مدیران همیشه به آن دسترسی دارند.</p>
+      <div class="field"><select class="input" id="shMode"><option value="all"${data.sharedLimited ? "" : " selected"}>همه‌ی سیستم‌ها</option><option value="units"${data.sharedLimited ? " selected" : ""}>فقط اعضای واحدهای انتخاب‌شده</option></select></div>
+      <div id="shUnits" class="shu"${data.sharedLimited ? "" : " hidden"}>${units.length ? units.map(u => `<label class="shc"><input type="checkbox" value="${esc(u.id)}"${(data.sharedUnits || []).includes(u.id) ? " checked" : ""}> ${esc(u.name)}</label>`).join("") : `<div class="empty-s">هنوز واحدی ساخته نشده است.</div>`}</div>
+      <div class="pacts"><button class="btn primary" id="shSave">${icon("check")}ذخیره‌ی دسترسی</button></div>
       <div class="sec-t">سیستم‌های نام‌گذاری‌شده</div>
       <div class="plist" style="max-height:200px">${persons.length ? persons.map(row).join("") : `<div class="empty-s">هنوز سیستمی نام‌گذاری نشده است.</div>`}</div>
       <div class="sec-t">اتصال‌های اخیر (بدون پوشه)</div>
@@ -1532,6 +1540,13 @@ async function adminDlg(tab) {
     catch (e) { if (e.message !== "login") toast(e.message === "invalid range" ? "رنج نادرست است؛ مثلا 192.168.77." : e.message, "err"); }
   };
   $("#pfxSave").onclick = savePfx;
+  // access to the all-units shared space
+  $("#shMode").onchange = () => { $("#shUnits").hidden = $("#shMode").value !== "units"; };
+  $("#shSave").onclick = async () => {
+    const mode = $("#shMode").value, ids = [...d.querySelectorAll("#shUnits input:checked")].map(x => x.value);
+    try { await api("/api/users", {op: "shared", name: mode, ips: ids}); toast(mode === "units" ? (ids.length ? "فقط اعضای واحدهای انتخاب‌شده (و مدیران) به «فضای مشترک همه‌ی واحدها» دسترسی دارند" : "فقط مدیران به «فضای مشترک همه‌ی واحدها» دسترسی دارند") : "همه به «فضای مشترک همه‌ی واحدها» دسترسی دارند"); }
+    catch (e) { if (e.message !== "login") toast(e.message, "err"); }
+  };
   // allowed IP ranges
   $("#allowMine").onclick = () => { const p = prefix || (data.myIP || "").replace(/\d+$/, ""); if (!p) return; const r = p.replace(/\.$/, "") + ".0/24", t = $("#allowTx"); if (!t.value.split(/\s+/).includes(r)) t.value = (t.value.trim() ? t.value.trim() + "\n" : "") + r; t.focus(); };
   $("#allowSave").onclick = async () => {
@@ -1608,9 +1623,9 @@ async function adminDlg(tab) {
 
 /* ---------- recycle bin (admins) ---------- */
 function origFa(p) {
-  if (!p || p === "/") return "فضای مشترک";
+  if (!p || p === "/") return "فضای مشترک همه‌ی واحدها";
   const parts = p.split("/").filter(Boolean);
-  let head = "فضای مشترک";
+  let head = "فضای مشترک همه‌ی واحدها";
   if (parts[0] && parts[0].startsWith(":")) { const sp = spaceOf("/" + parts[0]); head = sp ? sp.name : "پوشه‌ی حذف‌شده"; parts.shift(); }
   return [head, ...parts].join(" › ");
 }
@@ -1646,7 +1661,7 @@ async function binDlg() {
 }
 async function refreshInfo() {
   const i = await api("/api/info");
-  S.ro = i.readOnly; S.admin = !!i.admin; S.me = i.me || null; S.people = i.people || []; S.inbox = i.inbox || null; S.ip = i.ip || ""; S.myName = i.myName || "";
+  S.ro = i.readOnly; S.admin = !!i.admin; S.me = i.me || null; S.people = i.people || []; S.inbox = i.inbox || null; S.shared = i.shared !== false; S.ip = i.ip || ""; S.myName = i.myName || "";
   $("#hostName").textContent = i.host || "سرور";
   $("#ver").textContent = "نسخه " + faNum(i.version || "") + (S.ro ? " · فقط‌خواندنی" : "");
   if (S.ro) document.querySelectorAll(".w").forEach(b => b.style.display = "none");
@@ -1755,7 +1770,7 @@ addEventListener("keydown", e => {
 });
 
 themeIcon();
-refreshInfo().then(() => load(decodeURIComponent(location.hash.slice(1)) || "/")).catch(() => {});
+refreshInfo().then(() => load((p => p === "/" ? homePath() : p)(decodeURIComponent(location.hash.slice(1)) || "/"))).catch(() => {});
 </script>
 </body>
 </html>

@@ -230,6 +230,11 @@ func (s *ftpSession) serve() {
 				continue
 			}
 		}
+		if s.authed && !sharedAllowedIP(s.ip) { // FTP only serves the all-units shared space
+			s.authed = false
+			s.reply(530, "This computer has no access to the shared space of all units.")
+			continue
+		}
 		if s.handle(cmd, arg) {
 			return
 		}

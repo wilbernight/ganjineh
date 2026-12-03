@@ -147,9 +147,12 @@ func loadSettings() {
 		Days   *int              `json:"trashDays"`
 		Admins []string          `json:"admins"`
 		Allow  []string          `json:"allow"`
+		SLim   bool              `json:"sharedLimited"`
+		SUnits []string          `json:"sharedUnits"`
 	}
 	if json.Unmarshal(pt, &st) == nil {
 		unitTitle, inboxUnit, netPrefix = st.Unit, st.Inbox, st.Prefix
+		sharedLimited, sharedUnits = st.SLim, st.SUnits
 		if rs, txt, err := parseRanges(st.Allow); err == nil {
 			setAllowed(rs, txt)
 		} else {
@@ -171,7 +174,8 @@ func saveSettings() error {
 	adminMu.RLock()
 	ad := append([]string{}, adminIPs...)
 	adminMu.RUnlock()
-	pt, _ := json.Marshal(map[string]any{"unit": unitTitle, "inbox": inboxUnit, "prefix": netPrefix, "names": ipNames, "trashDays": trashDays, "admins": ad, "allow": allowedList()})
+	pt, _ := json.Marshal(map[string]any{"unit": unitTitle, "inbox": inboxUnit, "prefix": netPrefix, "names": ipNames, "trashDays": trashDays, "admins": ad, "allow": allowedList(),
+		"sharedLimited": sharedLimited, "sharedUnits": sharedUnits})
 	b, _ := json.Marshal(usersFile{V: 1, Data: base64.StdEncoding.EncodeToString(seal(usersKey, pt, []byte("settings")))})
 	tmp := settingsPath() + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
@@ -342,6 +346,12 @@ const (
 func resolve(r *http.Request, p string, mode int) (full, spaceRoot string, err error) {
 	clean := path.Clean("/" + strings.ReplaceAll(p, "\\", "/"))
 	if !strings.HasPrefix(clean, "/:") {
+		usersMu.Lock()
+		ok := canOpenShared(r)
+		usersMu.Unlock()
+		if !ok { // the all-units shared space has its own access list
+			return "", "", errForbidden
+		}
 		full, err = mapPath(root, clean)
 		return full, root, err
 	}
@@ -429,6 +439,7 @@ func infoUsers(r *http.Request, m map[string]any) {
 	}
 	sort.Slice(ps, func(i, j int) bool { return ps[i].Name < ps[j].Name })
 	m["people"] = ps
+	m["shared"] = canOpenShared(r)
 	if unitTitle != "" && canOpenInbox(r) {
 		m["inbox"] = map[string]string{"unit": unitTitle}
 	}
@@ -471,7 +482,8 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 		ad := append([]string{}, adminIPs...)
 		adminMu.RUnlock()
 		writeJSON(w, map[string]any{"users": us, "recent": rs, "unit": unitTitle, "inbox": inboxUnit, "prefix": ipPrefix(), "names": ipNames,
-			"admins": ad, "server": isServer(r), "trashDays": trashDays, "allow": allowedList(), "myIP": normIP(clientIP(r))})
+			"admins": ad, "server": isServer(r), "trashDays": trashDays, "allow": allowedList(), "myIP": normIP(clientIP(r)),
+			"sharedLimited": sharedLimited, "sharedUnits": append([]string{}, sharedUnits...)})
 		return
 	}
 	var q struct {
@@ -549,6 +561,21 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("allowed IP ranges now: %v (empty = everyone; the server itself always)", txt)
 		writeJSON(w, map[string]any{"ok": true, "allow": txt})
+		return
+	case "shared": // who may open the all-units shared space: everyone, or chosen units (admins always)
+		lim, ids := q.Name == "units", []string{}
+		for _, id := range q.IPs { // unit ids, not IPs, for this op
+			if u := userByID(id); u != nil && u.Kind == "unit" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		sharedLimited, sharedUnits = lim, ids
+		if err := saveSettings(); err != nil {
+			fail(w, 500, "cannot save")
+			return
+		}
+		log.Printf("shared space of all units: limited=%v units=%v", lim, ids)
+		writeJSON(w, map[string]any{"ok": true})
 		return
 	case "floor": // set the floor of several systems/units at once
 		f, ok := cleanFloor(q.Floor)

@@ -33,7 +33,7 @@ var faviconSVG []byte
 //go:embed assets
 var assetsFS embed.FS
 
-const version = "5.2"
+const version = "5.3"
 
 var (
 	root     string

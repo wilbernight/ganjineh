@@ -298,8 +298,14 @@ func handleTrash(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		trashMu.Lock()
-		its := append([]trashItem{}, trashItems...)
+		all := append([]trashItem{}, trashItems...)
 		trashMu.Unlock()
+		its := all[:0:0]
+		for _, it := range all { // nothing from folders this admin may not open
+			if trashVisible(r, it.Orig) {
+				its = append(its, it)
+			}
+		}
 		sort.Slice(its, func(i, j int) bool { return its[i].At > its[j].At })
 		var total int64
 		for _, it := range its {
@@ -342,6 +348,17 @@ func handleTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trashMu.Lock()
+	snapshot := append([]trashItem{}, trashItems...)
+	trashMu.Unlock()
+	hidden := map[string]bool{} // items this admin may not see are never touched
+	seen := map[string]bool{}   // items added after the check are left alone too
+	for _, it := range snapshot {
+		seen[it.ID] = true
+		if !trashVisible(r, it.Orig) {
+			hidden[it.ID] = true
+		}
+	}
+	trashMu.Lock()
 	defer trashMu.Unlock()
 	want := map[string]bool{}
 	for _, id := range q.IDs {
@@ -350,7 +367,7 @@ func handleTrash(w http.ResponseWriter, r *http.Request) {
 	keep := trashItems[:0:0]
 	done, failed := 0, 0
 	for _, it := range trashItems {
-		hit := q.Op == "empty" || want[it.ID]
+		hit := seen[it.ID] && !hidden[it.ID] && (q.Op == "empty" || want[it.ID])
 		if !hit {
 			keep = append(keep, it)
 			continue

@@ -212,7 +212,8 @@ h2.sec:not(:first-child){margin-top:30px}
 /* banner */
 .banner{display:flex;align-items:center;gap:14px;padding:14px 16px;margin:0 0 18px;border-radius:14px;background:var(--surface);box-shadow:var(--shadow-sm);border:1px solid var(--border)}
 .banner .bi{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;background:var(--primary-soft);color:var(--primary)}
-.banner>div:nth-child(2){flex:1;min-width:0}
+.banner{flex-wrap:wrap}
+.banner>div:nth-child(2){flex:1 1 280px;min-width:0}
 .banner b{display:block;font-size:15px}
 .banner small{display:block;font-size:13.5px;color:var(--text-2)}
 .banner .back{flex:none;height:38px;font-size:14px}
@@ -328,6 +329,14 @@ h2.sec:not(:first-child){margin-top:30px}
 .pi .t b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pi .t small{display:block;color:var(--text-3);font-size:13px}
 .pi .x{display:flex;gap:4px}
+.lvtag{display:inline-flex;align-items:center;gap:4px;margin-inline-start:6px;padding:0 7px;border-radius:6px;font-size:12px;font-weight:700;vertical-align:middle;background:#f59e0b22;color:#b45309}
+.lvtag svg{width:13px;height:13px}
+.lvtag.l2{background:#dc262622;color:#dc2626}
+:root[data-theme="dark"] .lvtag{color:#fbbf24}:root[data-theme="dark"] .lvtag.l2{color:#f87171}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lvtag{color:#fbbf24}:root:not([data-theme="light"]) .lvtag.l2{color:#f87171}}
+.lvline{display:block;margin-top:4px}
+.bacts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;margin-inline-start:auto;flex:0 1 auto}
+.bacts .btn{flex:none;height:38px;font-size:14px}
 .ftag{display:inline-block;margin-inline-start:6px;padding:0 7px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:600;vertical-align:middle}
 /* send to: search + floors */
 .psearch{position:relative;display:flex;align-items:center;margin:0 0 12px}
@@ -658,6 +667,7 @@ function fileSvg(it) {
 }
 const thumb = (it, p) => kind(it) === "image" && !/svg|heic/.test(ext(it.name)) ? `<img loading="lazy" src="/dl${enc(p)}?view=1" alt="" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.f))" data-f='${fileSvg(it).replace(/'/g, "&#39;")}'>` : fileSvg(it);
 
+const LOCKED_MSG = "این پوشه سری است؛ اول رمز پوشه را بزنید";
 async function api(url, body) {
   const r = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {cache: "no-store"});
   if (r.status === 401) { location.href = "/login"; throw new Error("login"); }
@@ -665,7 +675,7 @@ async function api(url, body) {
   if (!r.ok) throw new Error(errFa(j.error || r.statusText));
   return j;
 }
-const errFa = e => ({"invalid name": "نام نامعتبر است", "name already exists": "این نام از قبل وجود دارد", "cannot create folder (exists?)": "پوشه ساخته نشد؛ شاید از قبل وجود دارد", "read-only mode": "سرور در حالت فقط‌خواندنی است", "folder not found": "پوشه پیدا نشد", "cannot delete": "حذف انجام نشد", "cannot rename": "تغییر نام انجام نشد", "private folder": "این پوشه اختصاصی است و شما به آن دسترسی ندارید", "admin only": "فقط مدیران به این بخش دسترسی دارند", "server only": "فقط روی خود سرور قابل تغییر است", "folder not empty": "پوشه‌ی این سیستم خالی نیست؛ اول فایل‌هایش را حذف کنید", "ip required": "حداقل یک IP وارد کنید", "invalid path": "مسیر نامعتبر است", "upload failed": "ذخیره‌ی فایل روی سرور انجام نشد", "bad upload": "آپلود نامعتبر بود", "upload interrupted": "آپلود نیمه‌کاره قطع شد", "not found": "پیدا نشد"}[e] || (/^ip already used by /.test(e) ? "این IP قبلا برای «" + e.slice(19) + "» ثبت شده" : /^invalid ip: /.test(e) ? "IP نامعتبر: " + e.slice(12) : e));
+const errFa = e => ({"invalid name": "نام نامعتبر است", "name already exists": "این نام از قبل وجود دارد", "cannot create folder (exists?)": "پوشه ساخته نشد؛ شاید از قبل وجود دارد", "read-only mode": "سرور در حالت فقط‌خواندنی است", "folder not found": "پوشه پیدا نشد", "cannot delete": "حذف انجام نشد", "cannot rename": "تغییر نام انجام نشد", "private folder": "این پوشه اختصاصی است و شما به آن دسترسی ندارید", "admin only": "فقط مدیران به این بخش دسترسی دارند", "server only": "فقط روی خود سرور قابل تغییر است", "folder not empty": "پوشه‌ی این سیستم خالی نیست؛ اول فایل‌هایش را حذف کنید", "ip required": "حداقل یک IP وارد کنید", "invalid path": "مسیر نامعتبر است", "upload failed": "ذخیره‌ی فایل روی سرور انجام نشد", "bad upload": "آپلود نامعتبر بود", "upload interrupted": "آپلود نیمه‌کاره قطع شد", "not found": "پیدا نشد", "folder locked": LOCKED_MSG, "wrong pin": "رمز پوشه نادرست است", "owner only": "فقط صاحب پوشه می‌تواند این کار را بکند", "invalid pin": "رمز پوشه باید ۴ تا ۶۴ حرف باشد", "invalid level": "سطح محرمانگی نامعتبر است", "changed, try again": "همزمان تغییر کرد؛ دوباره امتحان کنید"}[e] || (/^ip already used by /.test(e) ? "این IP قبلا برای «" + e.slice(19) + "» ثبت شده" : /^invalid ip: /.test(e) ? "IP نامعتبر: " + e.slice(12) : e));
 
 /* ---------- toasts ---------- */
 function toast(msg, type = "ok") {
@@ -702,7 +712,10 @@ async function load(p, keepSel) {
   S.loading = !S.items.length || p !== S.cur;
   if (S.loading) render();
   try { const items = await api("/api/list?path=" + encodeURIComponent(p)); S.items = items; S.cur = p; }
-  catch (e) { if (e.message === "login") return; toast(e.message, "err"); S.loading = false; if (p !== "/") return load(p.startsWith("/:") && p.split("/").length > 2 ? spaceRoot(p) : "/"); render(); return; }
+  catch (e) {
+    if (e.message === "login") return;
+    if (e.message === LOCKED_MSG && p.startsWith("/:")) { S.loading = false; if (await unlockDlg(spaceRoot(p).slice(2))) return load(p, keepSel); if (p !== "/") return load("/"); render(); return; }
+    toast(e.message, "err"); S.loading = false; if (p !== "/") return load(p.startsWith("/:") && p.split("/").length > 2 ? spaceRoot(p) : "/"); render(); return; }
   S.loading = false;
   if (!keepSel) { S.sel.clear(); S.anchor = null; }
   else for (const n of [...S.sel]) if (!S.items.some(i => i.name === n)) S.sel.delete(n);
@@ -1079,7 +1092,68 @@ async function enqueueTree(entries, dest) {
 /* ---------- spaces: shared + private folders ---------- */
 const inboxName = () => "فایل‌های دریافتی از شعب";
 const spaceOf = p => { if (!p.startsWith("/:")) return null; const id = p.split("/")[1].slice(1); if (id === "inbox") return {id, name: inboxName(), kind: "inbox"}; return S.people.find(x => x.id === id) || {id, name: "پوشه‌ی اختصاصی"}; };
-const canOpen = id => (id === "inbox" && !!S.inbox) || S.admin || (S.me && S.me.id === id) || S.people.some(p => p.id === id && p.member);
+// the server decides (by the folder's confidentiality level) who is a member
+const canOpen = id => (id === "inbox" && !!S.inbox) || S.people.some(p => p.id === id && p.member);
+/* confidentiality levels of private folders */
+const LEVELS = [
+  {t: "عادی", d: "صاحب پوشه و همه‌ی مدیران آن را می‌بینند.", ic: "users"},
+  {t: "محرمانه", d: "فقط صاحب پوشه و خودِ رایانه‌ی سرور؛ مدیرانِ روی رایانه‌های دیگر نه.", ic: "shield"},
+  {t: "سری", d: "فقط صاحب پوشه، و فقط با رمز پوشه. هیچ مدیری، حتی خودِ سرور، آن را نمی‌بیند.", ic: "lock"},
+];
+const lvlTag = p => p && p.level ? `<span class="lvtag l${p.level}">${icon(LEVELS[p.level].ic)}${LEVELS[p.level].t}</span>` : "";
+function pinSheet(title, text, fields, okText) {
+  const pr = sheet(`<div class="ic">${icon("lock")}</div><h3>${esc(title)}</h3><p>${text}</p>
+    ${fields.map(f => `<div class="field"><label for="${f.id}">${esc(f.label)}</label><input class="input" id="${f.id}" type="password" dir="ltr" autocomplete="off" maxlength="64"></div>`).join("")}
+    <div class="acts"><button class="btn" data-r="">انصراف</button><button class="btn primary" id="pinOk">${esc(okText)}</button></div>`);
+  const d = $("#dlg"), go = () => d.done(fields.map(f => $("#" + f.id).value));
+  $("#pinOk").onclick = go;
+  d.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+  setTimeout(() => d.querySelector("input")?.focus(), 30);
+  return pr;
+}
+// unlockDlg asks the owner for the PIN of a secret folder; true when opened
+async function unlockDlg(id) {
+  const p = S.people.find(x => x.id === id);
+  if (!p) return false;
+  for (;;) {
+    const v = await pinSheet(`پوشه‌ی سری «${p.name}»`, "این پوشه فقط با رمز پوشه باز می‌شود و تا وقتی از حساب خارج نشوید باز می‌ماند.", [{id: "pinIn", label: "رمز پوشه"}], "باز کردن");
+    if (!Array.isArray(v)) return false;
+    if (!v[0]) continue;
+    try { await api("/api/secret", {op: "unlock", id, pin: v[0]}); await refreshInfo(); return true; }
+    catch (e) { if (e.message === "login") return false; toast(/^locked:/.test(e.message) ? "تلاش‌های نادرست زیاد شد؛ " + faNum(Math.ceil(+e.message.slice(7) / 60)) + " دقیقه دیگر امتحان کنید" : e.message, "err"); if (/^locked:/.test(e.message)) return false; }
+  }
+}
+// levelDlg: the owner changes the confidentiality level (and PIN) of their folder
+async function levelDlg(p) {
+  let pick = p.level || 0;
+  const pr = sheet(`<div class="ic">${icon("shield")}</div><h3>سطح محرمانگی «${esc(p.name)}»</h3><p>چه کسانی بتوانند داخل این پوشه را ببینند؟ دیگران همچنان فقط می‌توانند به آن فایل بفرستند.</p>
+    <div class="plist" id="lvList" style="max-height:none">${LEVELS.map((l, i) => `<button class="pi" data-lv="${i}">${icon(l.ic)}<div class="t"><b>${l.t}</b><small style="white-space:normal">${l.d}</small></div></button>`).join("")}</div>
+    <div id="lvPins"></div>
+    <p class="hint">${p.level === 2 ? "برای تغییر سطح یا رمز، رمز فعلی پوشه لازم است. " : ""}اگر رمز پوشه‌ی سری فراموش شود، هیچ‌کس (حتی مدیر) نمی‌تواند آن را باز کند.</p>
+    <div class="acts"><button class="btn" data-r="">انصراف</button><button class="btn primary" id="lvOk">${icon("check")}ذخیره</button></div>`);
+  const d = $("#dlg");
+  const draw = () => {
+    d.querySelectorAll("[data-lv]").forEach(b => b.classList.toggle("on", +b.dataset.lv === pick));
+    const f = [];
+    if (p.level === 2) f.push(["lvCur", "رمز فعلی پوشه"]);
+    if (pick === 2) f.push(["lvNew", p.level === 2 ? "رمز جدید (خالی = همان رمز قبلی)" : "رمز پوشه (۴ تا ۶۴ حرف)"], ["lvNew2", "تکرار رمز"]);
+    const keep = Object.fromEntries([...d.querySelectorAll("#lvPins input")].map(i => [i.id, i.value]));
+    $("#lvPins").innerHTML = f.map(([id, label]) => `<div class="field"><label for="${id}">${label}</label><input class="input" id="${id}" type="password" dir="ltr" autocomplete="new-password" maxlength="64" value="${esc(keep[id] || "")}"></div>`).join("");
+  };
+  d.querySelectorAll("[data-lv]").forEach(b => b.onclick = () => { pick = +b.dataset.lv; draw(); });
+  draw();
+  $("#lvOk").onclick = async () => {
+    const val = id => ($("#" + id) || {}).value || "";
+    if (pick === 2 && val("lvNew") !== val("lvNew2")) return toast("رمز و تکرار آن یکی نیستند", "err");
+    if (pick === 2 && p.level !== 2 && val("lvNew").length < 4) return toast("رمز پوشه حداقل ۴ حرف باشد", "err");
+    if (p.level === 2 && !val("lvCur")) return toast("رمز فعلی پوشه را بزنید", "err");
+    try {
+      await api("/api/secret", {op: "level", id: p.id, level: pick, pin: val("lvCur"), newPin: pick === 2 ? val("lvNew") : ""});
+      d.done(null); toast("سطح پوشه: " + LEVELS[pick].t); await refreshInfo();
+    } catch (e) { if (e.message !== "login") toast(/^locked:/.test(e.message) ? "تلاش‌های نادرست زیاد شد؛ کمی بعد امتحان کنید" : e.message, "err"); }
+  };
+  return pr;
+}
 const isUnit = p => p && p.kind === "unit";
 const initial = n => (n || "?").trim().charAt(0).toUpperCase();
 const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 62% 52%)`; };
@@ -1087,12 +1161,13 @@ const avatar = (p, cls = "av") => `<span class="${cls}" style="background:${p.ki
 function renderSpaces() {
   const root = spaceRoot(S.cur);
   const item = (p, ic, label, tag) => `<button class="${root === p ? "on" : ""}" data-s="${esc(p)}">${ic}<span class="l">${esc(label)}</span>${tag ? `<span class="tg">${tag}</span>` : ""}</button>`;
-  const units = S.people.filter(p => isUnit(p) && p.member), others = S.people.filter(p => !isUnit(p) && (!S.me || p.id !== S.me.id));
+  const units = S.people.filter(p => isUnit(p) && (p.member || p.locked)), others = S.people.filter(p => !isUnit(p) && (!S.me || p.id !== S.me.id));
+  const lt = p => p && p.level ? `<span title="${LEVELS[p.level].t}">${icon(p.member ? LEVELS[p.level].ic : "lock").replace('class="i"', 'class="i" style="width:14px;height:14px"')}</span>` : "";
   let h = item("/", icon("globe"), "فضای مشترک");
-  if (S.me) h += item("/:" + S.me.id, icon("lock"), "پوشه‌ی من");
+  if (S.me) h += item("/:" + S.me.id, icon("lock"), "پوشه‌ی من", lt(S.people.find(p => p.id === S.me.id)));
   if (S.inbox) h += item("/:inbox", icon("send"), inboxName());
-  if (units.length) h += `<h6>واحدها</h6>` + units.map(p => item("/:" + p.id, icon("users"), p.name)).join("");
-  if (S.admin && others.length) h += `<h6>پوشه‌ی سیستم‌ها</h6>` + others.map(p => item("/:" + p.id, avatar(p), p.name)).join("");
+  if (units.length) h += `<h6>واحدها</h6>` + units.map(p => item("/:" + p.id, icon("users"), p.name, lt(p))).join("");
+  if (S.admin && others.length) h += `<h6>پوشه‌ی سیستم‌ها</h6>` + others.map(p => item("/:" + p.id, avatar(p), p.name, lt(p))).join("");
   const n = $("#spaces"); n.innerHTML = h;
   n.querySelectorAll("[data-s]").forEach(b => b.onclick = () => goSpace(b.dataset.s));
   $("#admBtn").hidden = $("#binBtn").hidden = $("#admBtn2").hidden = !S.admin;
@@ -1108,15 +1183,23 @@ function renderStore() {
   r.innerHTML = `<div class="st-h">${icon("server")}<b>فضای سرور</b></div><div class="st-bar ${low ? "low" : ""}"><i style="width:${(pc * 100).toFixed(1)}%"></i></div><small class="num">${fmt(used)} از ${fmt(S.disk.total)} استفاده شده</small>${low ? `<small class="st-low">فقط ${fmt(S.disk.free)} جا مانده است</small>` : ""}`;
 }
 const renderRail = renderStore;
-function goSpace(p) { S.filter = "all"; S.q = ""; $("#q").value = ""; closeSide(); load(p); }
+async function goSpace(p) {
+  const id = p.startsWith("/:") ? p.slice(2).split("/")[0] : "", ps = id && id !== "inbox" ? S.people.find(x => x.id === id) : null;
+  if (ps && !ps.member) {
+    if (!ps.locked) return toast(`پوشه‌ی «${ps.name}» ${LEVELS[ps.level || 0].t} است؛ فقط صاحب پوشه${ps.level === 1 ? " و خود سرور" : ""} داخل آن را می‌بیند. می‌توانید برایش فایل بفرستید.`, "err");
+    if (!await unlockDlg(id)) return;
+  }
+  S.filter = "all"; S.q = ""; $("#q").value = ""; closeSide(); load(p); }
 function renderBanner() {
   const sp = spaceOf(S.cur), b = $("#banner");
   if (!sp) { b.innerHTML = ""; return; }
   const mine = S.me && S.me.id === sp.id;
   const sendUrl = location.origin + location.pathname.replace(/\/[^/]*$/, "/") + "s";
-  const u = sp.kind === "inbox" ? `<b>${esc(inboxName())}</b><small>فایل‌هایی که از صفحه‌ی ارسال می‌رسند، به ترتیب «شعبه › تاریخ › کد پرسنلی» پوشه‌بندی می‌شوند. آدرس ارسال: <span dir="ltr" class="num">${esc(sendUrl)}</span></small>` : isUnit(sp) ? `<b>پوشه‌ی مشترک «${esc(sp.name)}»</b><small>فقط سیستم‌های عضو این واحد (و مدیر سرور) این پوشه را می‌بینند. دیگران فقط می‌توانند به آن فایل بفرستند.${sp.send ? ` آدرس ارسال شعب برای این واحد: <span dir="ltr" class="num">${esc(sendBase() + sp.send)}</span>` : ""}</small>` : "";
-  b.innerHTML = `<div class="banner lock"><div class="bi">${icon(sp.kind === "inbox" ? "send" : u ? "users" : "lock")}</div><div>${u || `<b>${mine ? "پوشه‌ی اختصاصی شما" : "پوشه‌ی اختصاصی «" + esc(sp.name) + "»"}</b><small>${mine ? "فقط این سیستم (و مدیر سرور) این پوشه را می‌بیند. دیگران فقط می‌توانند برایتان فایل بفرستند." : "فقط سیستم «" + esc(sp.name) + "» و مدیر سرور این پوشه را می‌بینند."}</small>`}</div><button class="btn back" id="backShared">${icon("chev-r")}بازگشت به فضای مشترک</button></div>`;
+  const u = sp.kind === "inbox" ? `<b>${esc(inboxName())}</b><small>فایل‌هایی که از صفحه‌ی ارسال می‌رسند، به ترتیب «شعبه › تاریخ › کد پرسنلی» پوشه‌بندی می‌شوند. آدرس ارسال: <span dir="ltr" class="num">${esc(sendUrl)}</span></small>` : isUnit(sp) ? `<b>پوشه‌ی مشترک «${esc(sp.name)}»</b><small>${sp.level ? "" : "فقط سیستم‌های عضو این واحد (و مدیر سرور) این پوشه را می‌بینند. "}دیگران فقط می‌توانند به آن فایل بفرستند.${sp.send ? ` آدرس ارسال شعب برای این واحد: <span dir="ltr" class="num">${esc(sendBase() + sp.send)}</span>` : ""}</small>` : "";
+  b.innerHTML = `<div class="banner lock"><div class="bi">${icon(sp.kind === "inbox" ? "send" : u ? "users" : "lock")}</div><div>${u || `<b>${mine ? "پوشه‌ی اختصاصی شما" : "پوشه‌ی اختصاصی «" + esc(sp.name) + "»"}</b><small>${sp.level ? "دیگران فقط می‌توانند به این پوشه فایل بفرستند." : mine ? "فقط این سیستم (و مدیر سرور) این پوشه را می‌بیند. دیگران فقط می‌توانند برایتان فایل بفرستند." : "فقط سیستم «" + esc(sp.name) + "» و مدیر سرور این پوشه را می‌بینند."}</small>`}${sp.level ? `<small class="lvline">${lvlTag(sp)} ${LEVELS[sp.level].d}</small>` : ""}</div><div class="bacts">${sp.owner ? `<button class="btn sm" id="lvBtn">${icon("shield")}سطح محرمانگی: ${LEVELS[sp.level || 0].t}</button>` : ""}${sp.owner && sp.level === 2 ? `<button class="btn sm" id="lockBtn">${icon("lock")}قفل کردن</button>` : ""}<button class="btn back" id="backShared">${icon("chev-r")}بازگشت به فضای مشترک</button></div></div>`;
   $("#backShared").onclick = () => goSpace("/");
+  if ($("#lvBtn")) $("#lvBtn").onclick = () => levelDlg(sp);
+  if ($("#lockBtn")) $("#lockBtn").onclick = async () => { try { await api("/api/secret", {op: "lock", id: sp.id}); await refreshInfo(); toast("پوشه قفل شد"); goSpace("/"); } catch (e) { if (e.message !== "login") toast(e.message, "err"); } };
 }
 function renderMe() {
   const m = $("#me");
@@ -1299,7 +1382,7 @@ async function adminDlg(tab) {
   const others = data.recent.filter(r => !r.name);
   const persons = data.users.filter(u => !isUnit(u)), units = data.users.filter(isUnit);
   const ipName = ip => { const u = persons.find(x => x.ips.includes(ip)); return u ? u.name : ((data.names && data.names[ip]) || ip); };
-  const row = u => `<div class="pi" style="cursor:default">${avatar(u)}<div class="t"><b>${esc(u.name)}${u.floor ? ` <span class="ftag">${esc(u.floor)}</span>` : ""}</b><small>${isUnit(u) ? faNum(u.ips.length) + " عضو: " + u.ips.map(ip => esc(ipName(ip))).join("، ") : u.ips.map(ip => esc(ip) + (data.names && data.names[ip] ? " (" + esc(data.names[ip]) + ")" : "")).join("، ")}</small></div><div class="x"><button class="btn ghost sm icon" data-ed="${u.id}" title="ویرایش">${icon("edit")}</button><button class="btn ghost sm icon" data-del="${u.id}" title="حذف">${icon("trash")}</button></div></div>`;
+  const row = u => `<div class="pi" style="cursor:default">${avatar(u)}<div class="t"><b>${esc(u.name)}${u.floor ? ` <span class="ftag">${esc(u.floor)}</span>` : ""}${lvlTag(u)}</b><small>${isUnit(u) ? faNum(u.ips.length) + " عضو: " + u.ips.map(ip => esc(ipName(ip))).join("، ") : u.ips.map(ip => esc(ip) + (data.names && data.names[ip] ? " (" + esc(data.names[ip]) + ")" : "")).join("، ")}</small></div><div class="x"><button class="btn ghost sm icon" data-ed="${u.id}" title="ویرایش">${icon("edit")}</button><button class="btn ghost sm icon" data-del="${u.id}" title="حذف">${icon("trash")}</button></div></div>`;
   const sendUrl = location.origin + location.pathname.replace(/\/[^/]*$/, "/") + "s";
   const dayOpts = [0, 7, 14, 30, 60, 90, 180, 365]; if (!dayOpts.includes(data.trashDays)) dayOpts.push(data.trashDays);
   const html = `<div class="ic">${icon("settings")}</div><h3>تنظیمات</h3><p>تنظیمات سرور؛ هر بخش در یک تب.</p>
@@ -1312,6 +1395,7 @@ async function adminDlg(tab) {
       <div class="ipbox" id="ipBox"><span id="chips" style="display:contents"></span><span class="pre" id="ipPre"></span><input id="uIp" list="ipList" autocomplete="off" inputmode="decimal"></div>
       <datalist id="ipList">${data.recent.map(r => `<option value="${esc(r.ip)}">${esc(r.claimed || r.name || "")}</option>`).join("")}</datalist>
       <p class="hint" id="uHint"></p>
+      <div class="field"><label for="uLevel">سطح محرمانگی پوشه</label><select class="input" id="uLevel"><option value="0">عادی — صاحب پوشه و همه‌ی مدیران</option><option value="1">محرمانه — صاحب پوشه و فقط خود رایانه‌ی سرور</option><option value="2" disabled>سری — فقط صاحب پوشه با رمز (فقط خودش می‌تواند بگذارد)</option></select></div>
       <div class="sec-t">واحدها</div>
       <div class="plist" style="max-height:200px">${units.length ? units.map(row).join("") : `<div class="empty-s">هنوز واحدی ساخته نشده است.</div>`}</div>
       <div class="sec-t">سیستم‌های نام‌گذاری‌شده</div>
@@ -1416,14 +1500,14 @@ async function adminDlg(tab) {
     const ips = chips.slice();
     if (!name) return $("#uName").focus();
     if (!ips.length) return $("#uIp").focus();
-    try { await api("/api/users", {op: "save", id: editing, kind, name, ips, floor: $("#uFloor").value.trim()}); toast(editing ? "ذخیره شد" : "«" + name + "» اضافه شد"); reopen(); }
+    try { await api("/api/users", {op: "save", id: editing, kind, name, ips, floor: $("#uFloor").value.trim(), level: +$("#uLevel").value}); toast(editing ? "ذخیره شد" : "«" + name + "» اضافه شد"); reopen(); }
     catch (e) { if (e.message !== "login") toast(e.message, "err"); }
   };
   $("#uAdd").onclick = save;
   $("#uName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uFloor").focus(); } };
   $("#uFloor").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#uIp").focus(); } };
   d.querySelectorAll("[data-use]").forEach(b => b.onclick = () => { addIps(b.dataset.use); if (!kind && !$("#uName").value && b.dataset.nm) $("#uName").value = b.dataset.nm; (kind || $("#uName").value ? $("#uIp") : $("#uName")).focus(); });
-  d.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => { const u = data.users.find(x => x.id === b.dataset.ed); editing = u.id; setKind(u.kind || "", true); $("#uName").value = u.name; $("#uFloor").value = u.floor || ""; chips = u.ips.slice(); $("#uIp").value = ""; drawChips(); $("#uAdd").innerHTML = icon("check") + "ذخیره"; $("#uName").focus(); });
+  d.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => { const u = data.users.find(x => x.id === b.dataset.ed); editing = u.id; setKind(u.kind || "", true); $("#uName").value = u.name; $("#uFloor").value = u.floor || ""; $("#uLevel").value = String(u.level || 0); $("#uLevel").disabled = u.level === 2 || (u.level === 1 && !data.server); chips = u.ips.slice(); $("#uIp").value = ""; drawChips(); $("#uAdd").innerHTML = icon("check") + "ذخیره"; $("#uName").focus(); });
   d.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const u = data.users.find(x => x.id === b.dataset.del);
     d.done(null);

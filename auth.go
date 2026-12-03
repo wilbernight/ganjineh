@@ -43,6 +43,8 @@ type session struct {
 	exp  time.Time // absolute end
 	last time.Time // last use (idle timeout)
 	ip   string    // the computer that logged in
+
+	unlocked map[string]bool // secret folders whose PIN was entered in this login
 }
 
 type config struct {

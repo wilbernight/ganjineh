@@ -44,6 +44,10 @@ type user struct {
 	Send string   `json:"send,omitempty"` // unit only: code of its own send page /s/<code> ("" = none)
 	// building floor, e.g. "طبقه ۳" or "همکف" (groups people in "send to")
 	Floor string `json:"floor,omitempty"`
+	// confidentiality of the private folder (see secret.go):
+	// lvlNormal, lvlConfidential (no admin except the server PC), lvlSecret (owner + PIN only)
+	Level int    `json:"level,omitempty"`
+	Pin   string `json:"pin,omitempty"` // lvlSecret: scrypt hash of the owner's PIN (never sent to browsers)
 }
 
 // cleanFloor normalizes a floor name: single spaces, at most 30 letters.
@@ -298,15 +302,27 @@ func userByIP(ip string) *user {
 	return nil
 }
 
-// canOpenSpace: admin, the computer itself, or a member of the unit.
-func canOpenSpace(r *http.Request, u *user) bool {
-	if isAdmin(r) {
-		return true
-	}
+// isOwner: the computer itself, or a member of the unit (never "because admin").
+func isOwner(r *http.Request, u *user) bool {
 	if u.Kind == "unit" {
 		return u.has(clientIP(r))
 	}
 	return userByIP(clientIP(r)) == u
+}
+
+// canOpenSpace decides who may look inside a private folder, by its level:
+//   - normal:       the owner and every admin
+//   - confidential: the owner and the server computer only (not admin IPs)
+//   - secret:       the owner only, after entering the folder PIN in this
+//     login (nobody else, not even the server computer)
+func canOpenSpace(r *http.Request, u *user) bool {
+	switch u.Level {
+	case lvlSecret:
+		return isOwner(r, u) && pinUnlocked(r, u.ID)
+	case lvlConfidential:
+		return isServer(r) || isOwner(r, u)
+	}
+	return isAdmin(r) || isOwner(r, u)
 }
 
 func noteClient(r *http.Request) {
@@ -347,11 +363,15 @@ func resolve(r *http.Request, p string, mode int) (full, spaceRoot string, err e
 	usersMu.Lock()
 	u := userByID(id)
 	mine := u != nil && canOpenSpace(r, u)
+	locked := u != nil && !mine && u.Level == lvlSecret && isOwner(r, u)
 	usersMu.Unlock()
 	if u == nil {
 		return "", "", errNoUser
 	}
 	if !mine && mode != accWrite {
+		if locked {
+			return "", "", errLocked // the owner must enter the folder PIN first
+		}
 		return "", "", errForbidden
 	}
 	sr := privRoot(id)
@@ -363,6 +383,10 @@ func resolve(r *http.Request, p string, mode int) (full, spaceRoot string, err e
 }
 
 func resolveFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, errLocked) {
+		fail(w, http.StatusForbidden, "folder locked")
+		return
+	}
 	if errors.Is(err, errForbidden) {
 		fail(w, http.StatusForbidden, "private folder")
 		return
@@ -377,6 +401,9 @@ type person struct {
 	Member bool   `json:"member,omitempty"` // this client may open it
 	Send   string `json:"send,omitempty"`   // unit's own send page code (members and admins only)
 	Floor  string `json:"floor,omitempty"`  // building floor (for "send to": floors, then people)
+	Level  int    `json:"level,omitempty"`  // confidentiality level of the folder
+	Owner  bool   `json:"owner,omitempty"`  // this client owns it (may change its level)
+	Locked bool   `json:"locked,omitempty"` // secret folder of this client, PIN not entered yet
 }
 
 // infoUsers adds the user part of /api/info.
@@ -393,7 +420,8 @@ func infoUsers(r *http.Request, m map[string]any) {
 	ps := []person{}
 	for i := range users {
 		u := &users[i]
-		p := person{ID: u.ID, Name: u.Name, Kind: u.Kind, Member: canOpenSpace(r, u), Floor: u.Floor}
+		p := person{ID: u.ID, Name: u.Name, Kind: u.Kind, Member: canOpenSpace(r, u), Floor: u.Floor, Level: u.Level, Owner: isOwner(r, u)}
+		p.Locked = p.Owner && !p.Member && u.Level == lvlSecret
 		if p.Member {
 			p.Send = u.Send
 		}
@@ -434,9 +462,10 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 			rs = append(rs, seen{ip, int64(time.Since(t).Seconds()), n, ipNames[ip]})
 		}
 		sort.Slice(rs, func(i, j int) bool { return rs[i].Ago < rs[j].Ago })
-		us := users
-		if us == nil {
-			us = []user{}
+		us := make([]user, len(users))
+		copy(us, users)
+		for i := range us {
+			us[i].Pin = "" // the PIN hash never leaves the server
 		}
 		adminMu.RLock()
 		ad := append([]string{}, adminIPs...)
@@ -452,6 +481,7 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 		Name  string   `json:"name"`
 		IPs   []string `json:"ips"`
 		Floor string   `json:"floor"`
+		Level *int     `json:"level"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&q) != nil {
 		fail(w, 400, "bad request")
@@ -602,10 +632,22 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "invalid floor")
 			return
 		}
-		if u := userByID(q.ID); u != nil {
-			u.Name, u.IPs, u.Floor = name, ips, floor
+		old := userByID(q.ID)
+		level := lvlNormal
+		if old != nil {
+			level = old.Level
+		}
+		if q.Level != nil {
+			level = *q.Level
+		}
+		if msg := adminLevelCheck(r, old, level, ips); msg != "" {
+			fail(w, http.StatusForbidden, msg)
+			return
+		}
+		if old != nil {
+			old.Name, old.IPs, old.Floor, old.Level = name, ips, floor, level
 		} else {
-			users = append(users, user{ID: strings.ToLower(idEnc.EncodeToString(randBytes(5))), Name: name, IPs: ips, Kind: kind, Floor: floor})
+			users = append(users, user{ID: strings.ToLower(idEnc.EncodeToString(randBytes(5))), Name: name, IPs: ips, Kind: kind, Floor: floor, Level: level})
 		}
 	case "del":
 		u := userByID(q.ID)

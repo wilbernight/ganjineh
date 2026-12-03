@@ -33,7 +33,7 @@ var faviconSVG []byte
 //go:embed assets
 var assetsFS embed.FS
 
-const version = "5.1"
+const version = "5.2"
 
 var (
 	root     string
@@ -221,6 +221,7 @@ func main() {
 	mux.HandleFunc("/dl/", handleDownload)
 	mux.HandleFunc("/api/zip", handleZip)
 	mux.HandleFunc("/api/users", handleUsers)
+	mux.HandleFunc("/api/secret", handleSecret) // folder owner: confidentiality level, PIN unlock/lock
 	mux.HandleFunc("/api/brand", handleBrand)
 	mux.HandleFunc("/api/send", handleSend)
 	mux.HandleFunc("/api/trash", handleTrash)
